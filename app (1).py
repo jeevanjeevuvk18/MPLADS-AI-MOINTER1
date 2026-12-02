@@ -1,9 +1,10 @@
 from __future__ import annotations
 from pathlib import Path
-import json, re, io, html, textwrap, base64
+import json, re, io, html, textwrap, base64, os
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 
 BASE = Path(__file__).resolve().parent
@@ -13,6 +14,24 @@ st.set_page_config(page_title="Karnataka MPLADS | Development Intelligence", pag
 
 # ---------------- PREMIUM IVORY / FOREST / CHAMPAGNE THEME ----------------
 PALETTE = {"forest":"#092F26", "emerald":"#164E3D", "gold":"#D2AE62", "ivory":"#F5F1E7", "paper":"#FFFEFA", "red":"#A83232", "ink":"#1E3029", "muted":"#68766E", "line":"#E7E1D4"}
+
+# Consistent premium chart styling across every Plotly chart in the portal.
+# Keeps the existing ivory / forest-green / champagne-gold visual identity.
+_mplads_template = pio.templates["plotly_white"].to_plotly_json()
+_mplads_template["layout"].update({
+    "font": {"family": "DM Sans, Arial, sans-serif", "color": PALETTE["ink"], "size": 12},
+    "paper_bgcolor": PALETTE["paper"], "plot_bgcolor": PALETTE["paper"],
+    "colorway": [PALETTE["forest"], PALETTE["gold"], "#83A995", PALETTE["red"], "#9AA69D", "#D8C69A"],
+    "title": {"font": {"size": 17, "color": PALETTE["forest"]}, "x": 0.02, "xanchor": "left"},
+    "legend": {"bgcolor": "rgba(255,255,255,0.72)", "bordercolor": PALETTE["line"], "borderwidth": 1},
+    "margin": {"l": 18, "r": 18, "t": 58, "b": 22},
+    "hoverlabel": {"bgcolor": PALETTE["forest"], "font": {"color": "#FFFFFF", "size": 12}},
+})
+_mplads_template["layout"].setdefault("xaxis", {}).update({"showgrid": False, "zeroline": False, "linecolor": PALETTE["line"]})
+_mplads_template["layout"].setdefault("yaxis", {}).update({"showgrid": True, "gridcolor": "#EEE9DF", "zeroline": False, "linecolor": PALETTE["line"]})
+pio.templates["mplads_premium"] = _mplads_template
+px.defaults.template = "mplads_premium"
+px.defaults.color_discrete_sequence = [PALETTE["forest"], PALETTE["gold"], "#83A995", PALETTE["red"], "#9AA69D", "#D8C69A"]
 st.markdown(f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap');
@@ -42,6 +61,7 @@ div[data-testid="stMetricValue"] {{ color:{PALETTE['forest']}; font-weight:800; 
 .info-strip {{ background:#FFF9E9; border-left:4px solid {PALETTE['gold']}; padding:12px 15px; border-radius:8px; color:#66552F; font-size:12px; }}
 .photo-caption {{ background:{PALETTE['paper']}; border:1px solid {PALETTE['line']}; padding:12px; border-radius:0 0 12px 12px; margin-top:-8px; }}
 .small-muted {{ color:{PALETTE['muted']}; font-size:12px; }}
+div[data-testid="stPlotlyChart"] {{ background:{PALETTE['paper']}; border:1px solid {PALETTE['line']}; border-radius:16px; padding:8px 8px 2px; box-shadow:0 5px 18px #092f2609; }}
 footer {{ visibility:hidden; }}
 </style>
 """, unsafe_allow_html=True)
@@ -524,32 +544,135 @@ elif page=="Citizen Feedback":
         st.success("Feedback record prepared. Download it to retain a copy.")
         st.download_button("Download feedback CSV",fb.to_csv(index=False).encode(),"mplads_citizen_feedback.csv","text/csv")
 
-# ---------------- DATA QUALITY & ASSISTANT ----------------
+# ---------------- DATA QUALITY & CHATGPT ASSISTANT ----------------
 elif page=="Data Quality & Assistant":
-    section("Data quality checks")
-    missing=int(df.isna().sum().sum()); dup=int(df.duplicated(subset=[idc]).sum()) if idc else int(df.duplicated().sum())
-    a,b,c,d=st.columns(4); a.metric("Rows",f"{len(df):,}"); b.metric("Columns",f"{len(df.columns):,}"); c.metric("Missing cells",f"{missing:,}"); d.metric("Duplicate project IDs",f"{dup:,}")
+    section("Data quality and intelligent project assistant")
+    missing=int(df.isna().sum().sum())
+    dup=int(df.duplicated(subset=[idc]).sum()) if idc else int(df.duplicated().sum())
+    completeness=max(0,100-(missing/max(1,df.shape[0]*df.shape[1])*100))
+    a,b,c,d=st.columns(4)
+    a.metric("Project records",f"{len(df):,}")
+    b.metric("Data columns",f"{len(df.columns):,}")
+    c.metric("Missing cells",f"{missing:,}")
+    d.metric("Completeness",f"{completeness:.1f}%")
     qc=pd.DataFrame({"Column":df.columns,"Missing values":df.isna().sum().values,"Missing %":(df.isna().mean().values*100).round(1),"Unique values":df.nunique(dropna=True).values}).sort_values("Missing %",ascending=False)
     st.dataframe(qc,use_container_width=True,hide_index=True)
-    st.subheader("Column availability check")
-    for label,key in [("Project ID","id"),("Project description","desc"),("District","district"),("Constituency","const"),("MP name","mp"),("Recommended amount","recommended"),("Sanction amount","sanctioned"),("Actual expenditure","spent")]:
-        col= find_col(df,ALIASES[key]); st.write(("✅" if col else "⚠️")+f" {label}: {col if col else 'Not found in current exports'}")
-    st.subheader("Dataset assistant (rule-based)")
-    question=st.text_input("Ask about this dataset",placeholder="Example: how many completed projects? or total sanctioned amount")
-    if question:
-        q=question.lower()
-        if "complete" in q: answer=f"There are {int((df.PROJECT_STAGE_DISPLAY=='Completed').sum()):,} records classified as completed."
-        elif "sanction" in q and ("amount" in q or "fund" in q or "money" in q): answer=f"The recorded sanctioned amount is {money(df.SANCTIONED_VALUE.sum())}."
-        elif "recommend" in q and ("amount" in q or "fund" in q or "money" in q): answer=f"The recorded recommended amount is {money(df.RECOMMENDED_VALUE.sum())}."
-        elif "expend" in q or "actual amount" in q: answer=f"The recorded actual expenditure is {money(df.SPENT_VALUE.sum())}."
-        elif "district" in q: answer="The current source exports do not include a district column, so district-wise project statistics cannot yet be calculated reliably."
-        elif "risk" in q or "anomal" in q: answer=f"The screening engine marked {(df.RISK_LEVEL=='High').sum()} high-priority and {(df.RISK_LEVEL=='Medium').sum()} medium-priority records for manual review."
-        elif "constituenc" in q: answer=f"There are {df.CONSTITUENCY_DISPLAY.nunique():,} distinct constituency labels in the current merged dataset."
-        else: answer="I can answer questions about completed projects, sanctioned amount, recommended amount, expenditure, district-field availability, risk flags and constituency counts."
-        st.info(answer)
-    st.markdown('<div class="info-strip">Important data limitation: the three supplied CSV exports do not include district, latitude or longitude columns. The map can show boundaries, but district-level counts and GPS verification require verified additional fields or a project-to-district mapping file.</div>',unsafe_allow_html=True)
+
+    st.subheader("Source-field availability")
+    availability=[]
+    for label,key in [("Project ID","id"),("Project description","desc"),("District","district"),("Constituency","const"),("MP name","mp"),("Recommended amount","recommended"),("Sanction amount","sanctioned"),("Actual expenditure","spent"),("Date","date")]:
+        col=find_col(df,ALIASES[key])
+        availability.append({"Field":label,"Source column":col or "Not available","Status":"Available" if col else "Needs verified data"})
+    st.dataframe(pd.DataFrame(availability),use_container_width=True,hide_index=True)
+
+    # Construct a compact, data-grounded context. The assistant must not invent
+    # district/GPS details or treat risk flags as findings of wrongdoing.
+    context_summary={
+        "record_count":int(len(filtered)),
+        "stage_counts":{str(k):int(v) for k,v in filtered["PROJECT_STAGE_DISPLAY"].value_counts().items()},
+        "recommended_amount_total":float(filtered["RECOMMENDED_VALUE"].sum()),
+        "sanctioned_amount_total":float(filtered["SANCTIONED_VALUE"].sum()),
+        "recorded_expenditure_total":float(filtered["SPENT_VALUE"].sum()),
+        "utilisation_percent":float(util) if util is not None else None,
+        "high_risk_review_flags":int((filtered["RISK_LEVEL"]=="High").sum()),
+        "medium_risk_review_flags":int((filtered["RISK_LEVEL"]=="Medium").sum()),
+        "district_field_available":bool(dist_c),
+        "district_values":safe_unique(filtered["DISTRICT_DISPLAY"])[:40] if dist_c else [],
+        "constituency_project_counts":{str(k):int(v) for k,v in filtered["CONSTITUENCY_DISPLAY"].value_counts().head(20).items()},
+        "mp_project_counts":{str(k):int(v) for k,v in filtered["MP_DISPLAY"].value_counts().head(20).items()},
+        "available_columns":list(map(str,df.columns)),
+        "sample_records":filtered[[c for c in [idc,desc_c,con_c,mp_c,dist_c,status_c,"PROJECT_STAGE_DISPLAY","RECOMMENDED_VALUE","SANCTIONED_VALUE","SPENT_VALUE","RISK_LEVEL"] if c]].head(12).fillna("").astype(str).to_dict(orient="records")
+    }
+    context_json=json.dumps(context_summary,ensure_ascii=False,default=str)
+    system_instructions=(
+        "You are the Karnataka MPLADS Project Intelligence Assistant inside an academic/demo Streamlit dashboard. "
+        "Answer in clear, simple English. Use only the supplied dataset context for claims about these projects. "
+        "If the context does not contain a fact, say it is not available and explain what verified field/file is needed. "
+        "Never invent district-wise counts, GPS coordinates, project status, costs, deadlines, or official approvals. "
+        "Risk scores are screening indicators for human review, not proof of fraud or misconduct. "
+        "Clearly distinguish recorded values, calculated summaries, and suggestions. "
+        "When explaining money, state that totals are based on available source records and may be incomplete where fields are missing. "
+        "Do not claim this is an official Government of Karnataka website."
+    )
+
+    st.subheader("ChatGPT-powered MPLADS assistant")
+    st.write("Ask questions about project counts, lifecycle stages, funds, MPs, constituencies, risk flags, data quality, or how to improve the dashboard.")
+    try:
+        openai_key=st.secrets.get("OPENAI_API_KEY","")
+        openai_model=st.secrets.get("OPENAI_MODEL","gpt-5.5")
+    except Exception:
+        openai_key=""
+        openai_model="gpt-5.5"
+    openai_key=openai_key or os.getenv("OPENAI_API_KEY","")
+    if openai_key:
+        st.success(f"ChatGPT API connection is configured · Model: {openai_model}")
+    else:
+        st.warning("ChatGPT connection is not configured yet. Add your OpenAI API key in Streamlit Secrets to enable live AI answers. The dashboard analytics continue to work without it.")
+
+    if "mplads_chat_history" not in st.session_state:
+        st.session_state.mplads_chat_history=[]
+    chat_col, clear_col=st.columns([5,1])
+    with clear_col:
+        if st.button("Clear chat",key="clear_mplads_chat"):
+            st.session_state.mplads_chat_history=[]
+            st.rerun()
+    for msg in st.session_state.mplads_chat_history:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+    prompt=st.chat_input("Ask your MPLADS project question…")
+    if prompt:
+        st.session_state.mplads_chat_history.append({"role":"user","content":prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        answer=""
+        if openai_key:
+            try:
+                from openai import OpenAI
+                client=OpenAI(api_key=openai_key)
+                recent=st.session_state.mplads_chat_history[-10:]
+                api_input=[{"role":"user","content":"CURRENT FILTERED MPLADS DATA CONTEXT (JSON):\n"+context_json}]
+                api_input.extend([{"role":m["role"],"content":m["content"]} for m in recent])
+                with st.chat_message("assistant"):
+                    with st.spinner("Analysing your project data…"):
+                        response=client.responses.create(
+                            model=openai_model,
+                            instructions=system_instructions,
+                            input=api_input,
+                            max_output_tokens=900
+                        )
+                        answer=response.output_text.strip()
+                    st.markdown(answer)
+            except Exception as e:
+                answer=("I could not reach the ChatGPT API. Check that the API key is valid, API billing is enabled, "
+                        "the selected model is available to your API project, and the openai package is installed. "
+                        f"Technical detail: {str(e)[:350]}")
+                with st.chat_message("assistant"):
+                    st.error(answer)
+        else:
+            # Safe local fallback: answer basic data questions without pretending to be ChatGPT.
+            q=prompt.lower()
+            if "completed" in q:
+                answer=f"The currently filtered dataset contains {int((filtered.PROJECT_STAGE_DISPLAY=='Completed').sum()):,} records classified as completed."
+            elif "sanction" in q and any(x in q for x in ["amount","fund","money","total","value"]):
+                answer=f"The recorded sanctioned amount in the current filter is {money(filtered.SANCTIONED_VALUE.sum())}."
+            elif "recommend" in q and any(x in q for x in ["amount","fund","money","total","value"]):
+                answer=f"The recorded recommended amount in the current filter is {money(filtered.RECOMMENDED_VALUE.sum())}."
+            elif any(x in q for x in ["expenditure","spent","utilised","utilized"]):
+                answer=f"The recorded expenditure in the current filter is {money(filtered.SPENT_VALUE.sum())}."
+            elif "district" in q:
+                answer=(f"A district field is available in the current data: {dist_c}." if dist_c else "District information is not present in the current source CSVs. Upload a verified project-to-district mapping file; I will not infer districts from constituencies.")
+            elif "risk" in q or "anomal" in q:
+                answer=f"The screening engine currently marks {(filtered.RISK_LEVEL=='High').sum():,} high-priority and {(filtered.RISK_LEVEL=='Medium').sum():,} medium-priority records for manual review. These are not findings of wrongdoing."
+            elif "constituenc" in q:
+                answer=f"There are {filtered.CONSTITUENCY_DISPLAY.nunique():,} distinct constituency labels in the currently filtered dataset."
+            else:
+                answer="Live ChatGPT is not configured yet. I can currently answer basic questions about completed projects, sanctioned/recommended amounts, expenditure, districts, risk flags and constituency counts. Add your OpenAI API key in Streamlit Secrets to ask broader questions."
+            with st.chat_message("assistant"):
+                st.info(answer)
+        st.session_state.mplads_chat_history.append({"role":"assistant","content":answer})
+
+    st.markdown('<div class="info-strip">Data limitation: the source CSV exports currently lack verified district and GPS fields. District-level project totals and GPS verification require verified mapping/coordinate data. AI answers are decision support and must be checked against source records.</div>',unsafe_allow_html=True)
 
 # Footer
 st.markdown("---")
 st.markdown(f'<div style="text-align:center;color:{PALETTE["muted"]};font-size:11px">Karnataka MPLADS Infrastructure Development & Monitoring Portal · Academic project prototype · Data and photos subject to verification</div>',unsafe_allow_html=True)
-
