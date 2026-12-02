@@ -487,4 +487,3 @@ elif page=="Data Quality & Assistant":
 # Footer
 st.markdown("---")
 st.markdown(f'<div style="text-align:center;color:{PALETTE["muted"]};font-size:11px">Karnataka MPLADS Infrastructure Development & Monitoring Portal · Academic project prototype · Data and photos subject to verification</div>',unsafe_allow_html=True)
-
