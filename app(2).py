@@ -1,822 +1,545 @@
-import os, io, re, sqlite3, math, hashlib
-from datetime import datetime, date
+from __future__ import annotations
 from pathlib import Path
-
-import streamlit as st
+import json, re, io, html, textwrap, base64
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from PIL import Image, ImageChops, ImageStat, ExifTags
-from risk_engine import run_risk_engine
-
-# ============================================================
-# MPLADS AI MONITOR - upgraded demonstration build
-# Works with the three uploaded lifecycle CSVs or a combined CSV.
-# AI outputs are screening/decision-support signals, not proof.
-# ============================================================
-
-st.set_page_config(page_title="MPLADS AI Monitoring Platform", page_icon="🏛️", layout="wide")
+import streamlit as st
 
 BASE = Path(__file__).resolve().parent
-DB_PATH = BASE / "mplads_feedback.db"
-DATA_FILES = {
-    "recommended": BASE / "mplads_recommended.csv",
-    "sanctioned": BASE / "mplads_sanctioned.csv",
-    "completed": BASE / "mplads_completed.csv",
-}
-STATUS_COLORS = {"Recommended": "#64748b", "Sanctioned": "#2563eb", "Completed": "#16a34a"}
+KARNATAKA_MAP_B64 = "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"
 
-st.markdown("""
+st.set_page_config(page_title="Karnataka MPLADS | Development Intelligence", page_icon="🏛️", layout="wide", initial_sidebar_state="expanded")
+
+# ---------------- PREMIUM IVORY / FOREST / CHAMPAGNE THEME ----------------
+PALETTE = {"forest":"#092F26", "emerald":"#164E3D", "gold":"#D2AE62", "ivory":"#F5F1E7", "paper":"#FFFEFA", "red":"#A83232", "ink":"#1E3029", "muted":"#68766E", "line":"#E7E1D4"}
+st.markdown(f"""
 <style>
-.stApp {
-  background: radial-gradient(circle at 8% 8%, rgba(0,190,255,.16), transparent 28%),
-              radial-gradient(circle at 92% 82%, rgba(0,220,190,.12), transparent 30%),
-              linear-gradient(135deg,#061426 0%,#0a1d34 55%,#102944 100%);
-  color:#eaf5ff;
-}
-.block-container {padding-top:1.4rem;padding-bottom:2.4rem;max-width:1550px}
-h1,h2,h3,h4,p,label,[data-testid="stMarkdownContainer"] {color:#eaf5ff}
-[data-testid="stMetric"] {background:linear-gradient(145deg,rgba(28,64,96,.88),rgba(10,30,52,.94));border:1px solid rgba(70,190,255,.28);padding:18px;border-radius:17px;box-shadow:0 12px 28px rgba(0,0,0,.22),inset 0 1px 1px rgba(255,255,255,.10)}
-[data-testid="stMetricLabel"] {color:#a9c9e3 !important}
-[data-testid="stMetricValue"] {color:#49dcff !important;font-weight:800}
-section[data-testid="stSidebar"] {background:linear-gradient(180deg,#061528,#102d4b 58%,#07182b);border-right:1px solid rgba(60,190,255,.25)}
-section[data-testid="stSidebar"] * {color:#edf7ff}
-section[data-testid="stSidebar"] [role="radiogroup"] label {background:rgba(255,255,255,.045);border:1px solid rgba(90,190,255,.12);border-radius:10px;padding:7px;margin:3px 0}
-div[data-testid="stDataFrame"] {border:1px solid rgba(70,180,255,.28);border-radius:12px;overflow:hidden}
-.stButton>button,.stDownloadButton>button {background:linear-gradient(110deg,#087fc5,#05b9d5);color:white;border:1px solid rgba(100,220,255,.45);border-radius:10px;font-weight:700}
-.hero {padding:22px 24px;border:1px solid rgba(95,205,255,.32);border-radius:18px;background:linear-gradient(110deg,rgba(8,34,60,.96),rgba(17,83,112,.88));box-shadow:0 16px 36px rgba(0,0,0,.28),inset 0 1px 1px rgba(255,255,255,.12);color:white;margin-bottom:18px}
-.hero h1,.hero p {color:#f4fbff !important}
-[data-testid="stVerticalBlockBorderWrapper"] {background:rgba(18,44,72,.45);border:1px solid rgba(75,180,235,.18);border-radius:16px}
-hr {border-color:rgba(80,180,255,.22)}
-@media(max-width:768px){.block-container{padding-left:1rem;padding-right:1rem}}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap');
+:root {{ color-scheme: light; }}
+.stApp {{ background:{PALETTE['ivory']}; color:{PALETTE['ink']}; }}
+.block-container {{ max-width:1540px; padding-top:1.1rem; padding-bottom:3rem; }}
+[data-testid="stSidebar"] {{ background:linear-gradient(180deg,{PALETTE['forest']},{PALETTE['emerald']}); }}
+[data-testid="stSidebar"] * {{ color:#F8F5EC !important; }}
+[data-testid="stSidebar"] [data-baseweb="select"] * {{ color:#17382C !important; }}
+[data-testid="stSidebar"] .stRadio label {{ padding:4px 0; }}
+.gov-top {{ background:linear-gradient(110deg,{PALETTE['forest']},#174D3A); border:1px solid #C6A75F; border-bottom:4px solid {PALETTE['gold']}; border-radius:18px; padding:18px 22px; color:white; box-shadow:0 9px 24px #092f2618; }}
+.gov-top h1 {{ color:#fff; font-family:'Playfair Display',serif; font-size:clamp(23px,3vw,34px); margin:0; }}
+.gov-top p {{ color:#E8E5D8; margin:4px 0 0; font-size:13px; }}
+.kicker {{ color:#E4C77F; text-transform:uppercase; letter-spacing:2px; font-weight:800; font-size:10px; margin-bottom:5px; }}
+.hero {{ min-height:190px; border-radius:0 0 18px 18px; padding:26px 30px; margin:0 0 20px; display:flex; flex-direction:column; justify-content:center; color:white; background:linear-gradient(110deg,#092F26,#164E3D); border:1px solid #D2AE62; border-top:0; box-shadow:0 10px 25px #092f2620; }}
+.vidhana-photo img {{ border-radius:18px 18px 0 0; border:1px solid #D2AE62; display:block; }}
+.hero h2 {{ color:#fff; font-family:'Playfair Display',serif; font-size:clamp(27px,4vw,42px); max-width:760px; margin:0 0 8px; }}
+.hero p {{ color:#F4F1E8; max-width:720px; font-size:15px; }}
+.hero-pill {{ display:inline-block; width:max-content; background:{PALETTE['gold']}; color:{PALETTE['forest']}; padding:6px 12px; border-radius:99px; font-weight:800; font-size:10px; letter-spacing:1.2px; margin-bottom:12px; }}
+.section-title {{ color:{PALETTE['forest']}; font-family:'Playfair Display',serif; font-size:23px; font-weight:700; border-left:5px solid {PALETTE['gold']}; padding-left:12px; margin:25px 0 13px; }}
+div[data-testid="stMetric"] {{ background:{PALETTE['paper']}; border:1px solid {PALETTE['line']}; border-radius:14px; padding:14px 16px; box-shadow:0 4px 14px #092f2608; }}
+div[data-testid="stMetricLabel"] {{ color:{PALETTE['muted']}; font-weight:700; }}
+div[data-testid="stMetricValue"] {{ color:{PALETTE['forest']}; font-weight:800; }}
+[data-testid="stDataFrame"] {{ border:1px solid {PALETTE['line']}; border-radius:12px; }}
+.stButton button, .stDownloadButton button {{ border-radius:10px; border:1px solid {PALETTE['gold']}; font-weight:700; }}
+.stButton button[kind="primary"] {{ background:{PALETTE['forest']}; color:#fff; }}
+.info-strip {{ background:#FFF9E9; border-left:4px solid {PALETTE['gold']}; padding:12px 15px; border-radius:8px; color:#66552F; font-size:12px; }}
+.photo-caption {{ background:{PALETTE['paper']}; border:1px solid {PALETTE['line']}; padding:12px; border-radius:0 0 12px 12px; margin-top:-8px; }}
+.small-muted {{ color:{PALETTE['muted']}; font-size:12px; }}
+footer {{ visibility:hidden; }}
 </style>
 """, unsafe_allow_html=True)
 
-def safe_read_csv(path):
-    try:
-        return pd.read_csv(path)
-    except Exception:
-        return pd.DataFrame()
+# ---------------- UTILITIES ----------------
+def norm_col(c): return re.sub(r"[^A-Z0-9]+", "_", str(c).strip().upper()).strip("_")
+def clean_frame(d):
+    d=d.copy(); d.columns=[norm_col(c) for c in d.columns]; return d
+def find_col(d, names): return next((n for n in names if n in d.columns), None)
+def numeric(s): return pd.to_numeric(s.astype(str).str.replace(r"[^0-9.\-]", "", regex=True), errors="coerce").fillna(0)
+def textcol(d, col, default="Unknown"):
+    if col and col in d: return d[col].fillna(default).astype(str).str.strip().replace("", default)
+    return pd.Series(default, index=d.index, dtype="object")
+def money(v):
+    v=float(v or 0)
+    if abs(v)>=1e7: return f"₹{v/1e7:,.2f} Cr"
+    if abs(v)>=1e5: return f"₹{v/1e5:,.2f} L"
+    return f"₹{v:,.0f}"
+def section(t): st.markdown(f'<div class="section-title">{html.escape(t)}</div>', unsafe_allow_html=True)
+def safe_unique(s): return sorted([str(x) for x in s.dropna().unique() if str(x).strip() and str(x).lower() not in ["nan","unknown"]])
 
-def normalise_id(s):
-    return s.astype(str).str.strip().replace({"nan": "", "None": ""})
+ALIASES={
+ "id":["WORK_RECOMMENDATION_DTL_ID","WORK_RECOMMENDATION_ID","PROJECT_ID","WORK_ID","ID"],
+ "desc":["WORK_DESCRIPTION","WORK_NAME","PROJECT_DESCRIPTION","DESCRIPTION","NAME_OF_WORK"],
+ "const":["CONSTITUENCY","PARLIAMENTARY_CONSTITUENCY","PC_NAME","LS_CONSTITUENCY"],
+ "mp":["MP_NAME","MEMBER_NAME","HONOURABLE_MP","NAME_OF_MP"],
+ "district":["DISTRICT","DISTRICT_NAME","DISTRICTNAME","WORK_DISTRICT","DISTRICT_NM"],
+ "recommended":["RECOMMENDED_AMOUNT","RECOMMENDATION_AMOUNT","RECOMMENDED_COST","ESTIMATED_COST"],
+ "sanctioned":["SANCTION_AMOUNT","SANCTIONED_AMOUNT","APPROVED_AMOUNT","SANCTIONED_COST"],
+ "spent":["ACTUAL_AMOUNT","EXPENDITURE","AMOUNT_SPENT","EXPENDITURE_AMOUNT","UTILIZED_AMOUNT"],
+ "date":["RECOMMENDATION_DATE","SANCTION_DATE","WORK_DATE","DATE"],
+ "status":["WORK_STAGE","STATUS","WORK_STATUS","PROJECT_STATUS","STAGE"],
+}
 
-def to_num(s):
-    return pd.to_numeric(s, errors="coerce").fillna(0)
+def read_upload_or_local(upload, filename):
+    if upload is not None:
+        try: return clean_frame(pd.read_csv(upload, low_memory=False))
+        except Exception as e: st.error(f"Could not read {filename}: {e}"); return pd.DataFrame()
+    p=BASE/filename
+    if p.exists():
+        try: return clean_frame(pd.read_csv(p, low_memory=False))
+        except Exception as e: st.warning(f"Could not read {filename}: {e}")
+    return pd.DataFrame()
 
-def parse_dates(df, cols):
-    for c in cols:
-        if c in df.columns:
-            df[c] = pd.to_datetime(df[c], errors="coerce", dayfirst=True)
-    return df
-
-@st.cache_data(show_spinner=False)
-def load_lifecycle_data(uploaded_files=None):
-    """Load three lifecycle CSVs and join them by the official recommendation ID.
-
-    Stage membership is derived from presence in each source file, not from
-    amount fields (the recommendation export can contain a sanction amount
-    even when a project is still pending).
-    """
-    frames = {}
-    if uploaded_files:
-        for name, f in uploaded_files.items():
-            if f is not None:
-                try:
-                    f.seek(0)
-                    frames[name] = pd.read_csv(f)
-                except Exception:
-                    pass
-    for name, path in DATA_FILES.items():
-        if name not in frames and path.exists():
-            frames[name] = safe_read_csv(path)
-
-    rec = frames.get("recommended", pd.DataFrame()).copy()
-    san = frames.get("sanctioned", pd.DataFrame()).copy()
-    com = frames.get("completed", pd.DataFrame()).copy()
-    key = "WORK_RECOMMENDATION_DTL_ID"
-
-    if all(x.empty for x in (rec, san, com)):
-        combined = safe_read_csv(BASE / "MPLADS_Dashboard_Data.csv")
-        if combined.empty:
-            return pd.DataFrame(), {"recommended": rec, "sanctioned": san, "completed": com}
-        return combined, {"recommended": rec, "sanctioned": san, "completed": com}
-
-    for d in (rec, san, com):
-        if key in d:
-            d[key] = normalise_id(d[key])
-            d.drop(d[d[key].eq("")].index, inplace=True)
-
-    # Construct the union of IDs so records found in only one lifecycle export remain visible.
-    id_frames = [d[[key]].drop_duplicates() for d in (rec, san, com) if key in d]
-    if id_frames:
-        base = pd.concat(id_frames, ignore_index=True).drop_duplicates(key)
-    else:
-        # Fallback for malformed files without the lifecycle key.
-        base = rec.copy() if not rec.empty else (san.copy() if not san.empty else com.copy())
-        base["_ROW_ID"] = range(len(base))
-        return base, {"recommended": rec, "sanctioned": san, "completed": com}
-
-    def attach_source(base_df, source_df, label):
-        if source_df.empty or key not in source_df:
-            return base_df
-        source = source_df.drop_duplicates(key, keep="last").copy()
-        # Keep common descriptive columns from recommended first; retain source-specific
-        # values for amounts and dates with explicit suffixes.
-        rename = {}
-        for col in source.columns:
-            if col == key:
-                continue
-            if col in base_df.columns:
-                rename[col] = f"{col}_{label}"
-        source = source.rename(columns=rename)
-        return base_df.merge(source, on=key, how="left")
-
-    # Recommended export is the descriptive base; enrich with other source files.
-    if not rec.empty and key in rec:
-        base = rec.drop_duplicates(key, keep="last").copy()
-        # Add IDs that exist only in sanctioned/completed exports.
-        all_ids = pd.concat(id_frames, ignore_index=True).drop_duplicates(key)
-        missing = all_ids[~all_ids[key].isin(base[key])]
-        if not missing.empty:
-            base = pd.concat([base, missing], ignore_index=True, sort=False)
-    base = attach_source(base, san, "SANCTIONED")
-    base = attach_source(base, com, "COMPLETED")
-
-    rec_ids = set(rec[key]) if key in rec else set()
-    san_ids = set(san[key]) if key in san else set()
-    com_ids = set(com[key]) if key in com else set()
-    base["IS_RECOMMENDED"] = base[key].isin(rec_ids)
-    base["IS_SANCTIONED"] = base[key].isin(san_ids)
-    base["IS_COMPLETED"] = base[key].isin(com_ids)
-    base["PROJECT_STAGE"] = "Not found in lifecycle exports"
-    base.loc[base["IS_RECOMMENDED"], "PROJECT_STAGE"] = "Recommended"
-    base.loc[base["IS_SANCTIONED"], "PROJECT_STAGE"] = "Sanctioned"
-    base.loc[base["IS_COMPLETED"], "PROJECT_STAGE"] = "Completed"
-
-    # Source-of-truth amounts: use each stage's own export, not duplicated columns
-    # carried forward in another export.
-    for col, source_col in [("SANCTION_AMOUNT", "SANCTION_AMOUNT_SANCTIONED"),
-                            ("ACTUAL_AMOUNT", "ACTUAL_AMOUNT_COMPLETED")]:
-        if source_col in base:
-            base[col] = pd.to_numeric(base[source_col], errors="coerce")
-    if "RECOMMENDED_AMOUNT" in base:
-        base["RECOMMENDED_AMOUNT"] = pd.to_numeric(base["RECOMMENDED_AMOUNT"], errors="coerce")
-
-    date_cols = [c for c in base.columns if c.endswith("DATE") or c in ["ACTUAL_END_DATE", "TENURE_START_DATE", "TENURE_END_DATE"]]
-    for c in date_cols:
-        base[c] = pd.to_datetime(base[c], errors="coerce", dayfirst=True)
-    for c in ["RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT", "Total_Amt"]:
-        if c in base:
-            base[c] = pd.to_numeric(base[c], errors="coerce").fillna(0)
-    return base, {"recommended": rec, "sanctioned": san, "completed": com}
-
-def init_db():
-    with sqlite3.connect(DB_PATH) as con:
-        con.execute("""CREATE TABLE IF NOT EXISTS feedback (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, project_id TEXT,
-            constituency TEXT, category TEXT, description TEXT, contact TEXT,
-            status TEXT DEFAULT 'Submitted'
-        )""")
-        con.execute("""CREATE TABLE IF NOT EXISTS inspections (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, project_id TEXT,
-            progress REAL, notes TEXT, photo_hash TEXT
-        )""")
-        con.execute("""CREATE TABLE IF NOT EXISTS alerts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, project_id TEXT,
-            alert_type TEXT, severity TEXT, message TEXT, acknowledged INTEGER DEFAULT 0
-        )""")
-init_db()
-
-def money_cr(value):
-    return f"₹{value/1e7:,.2f} Cr"
-
-def getcol(df, name, default=None):
-    return df[name] if name in df else pd.Series(default, index=df.index)
-
-def project_id_col(df):
-    for c in ["WORK_RECOMMENDATION_DTL_ID", "WORK_ID", "Sno"]:
-        if c in df: return c
-    return None
-
-def add_risk_flags(df):
-    d = df.copy()
-    d["RISK_REASON"] = ""
-    # Transparent rule-based screening, not trained prediction.
-    stage = getcol(d, "PROJECT_STAGE", "Recommended").astype(str)
-    if "RECOMMENDATION_DATE" in d:
-        recdate = pd.to_datetime(d["RECOMMENDATION_DATE"], errors="coerce")
-        age = (pd.Timestamp.today().normalize() - recdate).dt.days
-        risk = (stage != "Completed") & recdate.notna() & (age > 365)
-        d.loc[risk, "RISK_REASON"] += "Recommended over 12 months ago; "
-    if "SANCTION_DATE" in d:
-        sd = pd.to_datetime(d["SANCTION_DATE"], errors="coerce")
-        age2 = (pd.Timestamp.today().normalize() - sd).dt.days
-        risk2 = (stage == "Sanctioned") & sd.notna() & (age2 > 365)
-        d.loc[risk2, "RISK_REASON"] += "Sanctioned over 12 months ago; "
-    d["DELAY_RISK"] = d["RISK_REASON"].ne("")
-    return d
-
-def anomaly_screen(df):
-    d = df.copy()
-    amount_col = "SANCTION_AMOUNT" if "SANCTION_AMOUNT" in d else ("RECOMMENDED_AMOUNT" if "RECOMMENDED_AMOUNT" in d else None)
-    d["ANOMALY_FLAG"] = False
-    d["ANOMALY_REASON"] = ""
-    if amount_col:
-        vals = pd.to_numeric(d[amount_col], errors="coerce")
-        valid = vals[vals > 0]
-        if len(valid) >= 8:
-            q1, q3 = valid.quantile(.25), valid.quantile(.75)
-            upper = q3 + 1.5 * (q3-q1)
-            mask = vals > upper
-            d.loc[mask, "ANOMALY_FLAG"] = True
-            d.loc[mask, "ANOMALY_REASON"] = f"{amount_col} above IQR screening threshold"
-    idc = project_id_col(d)
+def load_lifecycle(rec, san, com):
+    pieces=[]
+    for d, source in [(rec,"Recommended"),(san,"Sanctioned"),(com,"Completed")]:
+        if not d.empty:
+            x=d.copy(); x["_SOURCE_STAGE"]=source; pieces.append(x)
+    if not pieces: return pd.DataFrame()
+    raw=pd.concat(pieces, ignore_index=True, sort=False)
+    idc=find_col(raw, ALIASES["id"])
     if idc:
-        dup = d[idc].astype(str).duplicated(keep=False) & d[idc].notna()
-        d.loc[dup, "ANOMALY_FLAG"] = True
-        d.loc[dup, "ANOMALY_REASON"] += " Duplicate project identifier"
-    return d
+        raw["_STAGE_RANK"]=raw["_SOURCE_STAGE"].map({"Recommended":1,"Sanctioned":2,"Completed":3}).fillna(0)
+        # groupby.last selects the last non-null value in each column after
+        # stage priority sorting, merging lifecycle exports without a slow Python loop.
+        raw=raw.replace(r"^\s*$", pd.NA, regex=True)
+        raw=raw.sort_values("_STAGE_RANK").groupby(idc, dropna=False, sort=False, as_index=False).last()
+    return raw.reset_index(drop=True)
 
-def make_pdf_report(title, summary, table_df):
-    try:
-        from reportlab.lib.pagesizes import A4, landscape
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-        from reportlab.lib import colors
-        from reportlab.lib.styles import getSampleStyleSheet
-        buf = io.BytesIO()
-        doc = SimpleDocTemplate(buf, pagesize=landscape(A4), rightMargin=24, leftMargin=24, topMargin=24, bottomMargin=24)
-        styles = getSampleStyleSheet()
-        story = [Paragraph(title, styles["Title"]), Spacer(1, 12)]
-        for line in summary: story.append(Paragraph(str(line), styles["BodyText"]))
-        story.append(Spacer(1, 12))
-        small = table_df.head(35).copy().fillna("")
-        data = [list(map(str, small.columns))] + small.astype(str).values.tolist()
-        t = Table(data, repeatRows=1)
-        t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#173b5e")),
-                               ("TEXTCOLOR",(0,0),(-1,0),colors.white),
-                               ("GRID",(0,0),(-1,-1),.25,colors.grey),
-                               ("FONTSIZE",(0,0),(-1,-1),7),
-                               ("VALIGN",(0,0),(-1,-1),"TOP")]))
-        story.append(t); doc.build(story); buf.seek(0); return buf
-    except Exception as e:
-        return None
+def stage_for_row(r):
+    src=str(r.get("_SOURCE_STAGE", ""))
+    if src in ["Completed","Sanctioned","Recommended"]: return src
+    status=str(r.get("WORK_STAGE", r.get("STATUS", ""))).lower()
+    if "complet" in status: return "Completed"
+    if "sanction" in status or "approv" in status: return "Sanctioned"
+    if status.strip(): return "In Progress / Pending"
+    return "Unclassified"
 
-# ---------------- Data loading ----------------
-st.sidebar.title("🏛️ MPLADS AI Monitor")
-st.sidebar.caption("Karnataka Public Development Monitoring")
-st.sidebar.divider()
-with st.sidebar.expander("Load / replace datasets", expanded=False):
-    st.caption("Upload any of the lifecycle CSVs. Uploaded files are used for this session.")
-    up_rec = st.file_uploader("Recommended CSV", type="csv", key="up_rec")
-    up_san = st.file_uploader("Sanctioned CSV", type="csv", key="up_san")
-    up_com = st.file_uploader("Completed CSV", type="csv", key="up_com")
-uploads = {"recommended": up_rec, "sanctioned": up_san, "completed": up_com}
-df, raw = load_lifecycle_data(uploads)
+# ---------------- SIDEBAR / DATA ----------------
+st.sidebar.markdown("# 🏛️ Karnataka MPLADS")
+st.sidebar.caption("Development intelligence & monitoring")
+st.sidebar.markdown("---")
+with st.sidebar.expander("Upload / update source datasets", expanded=False):
+    up_rec=st.file_uploader("Recommended projects CSV", type=["csv"], key="up_rec")
+    up_san=st.file_uploader("Sanctioned projects CSV", type=["csv"], key="up_san")
+    up_com=st.file_uploader("Completed projects CSV", type=["csv"], key="up_com")
+    up_geo=st.file_uploader("Karnataka district GeoJSON (optional)", type=["geojson","json"], key="up_geo")
+    up_district_map=st.file_uploader("Verified project-to-district mapping CSV (optional)", type=["csv"], key="up_district_map")
+    up_progress=st.file_uploader("Project progress log CSV (optional)", type=["csv"], key="up_progress")
+
+rec=read_upload_or_local(up_rec,"mplads_recommended.csv")
+san=read_upload_or_local(up_san,"mplads_sanctioned.csv")
+com=read_upload_or_local(up_com,"mplads_completed.csv")
+df=load_lifecycle(rec,san,com)
+if not df.empty:
+    # Optional verified mapping is how the current exports can be enriched with district names.
+    mapping_df=pd.DataFrame()
+    if up_district_map is not None:
+        try: mapping_df=clean_frame(pd.read_csv(up_district_map, low_memory=False))
+        except Exception as e: st.error(f"District mapping CSV could not be read: {e}")
+    elif (BASE/"mplads_district_mapping.csv").exists():
+        try: mapping_df=clean_frame(pd.read_csv(BASE/"mplads_district_mapping.csv", low_memory=False))
+        except Exception: mapping_df=pd.DataFrame()
+    if not mapping_df.empty:
+        map_id=find_col(mapping_df, ALIASES["id"]); map_dist=find_col(mapping_df, ALIASES["district"]); source_id=find_col(df, ALIASES["id"])
+        if map_id and map_dist and source_id:
+            lookup=mapping_df[[map_id,map_dist]].copy()
+            lookup=lookup.dropna(subset=[map_id])
+            lookup=lookup[lookup[map_dist].notna() & lookup[map_dist].astype(str).str.strip().ne("")]
+            lookup=lookup.drop_duplicates(subset=[map_id], keep="last")
+            if not lookup.empty:
+                lookup.columns=["_MAP_PROJECT_ID","_VERIFIED_DISTRICT"]
+                df=df.merge(lookup, left_on=source_id, right_on="_MAP_PROJECT_ID", how="left")
+                existing_dist=find_col(df, ALIASES["district"])
+                if existing_dist:
+                    df[existing_dist]=df[existing_dist].where(df[existing_dist].notna() & df[existing_dist].astype(str).str.strip().ne(""), df["_VERIFIED_DISTRICT"])
+                else:
+                    df["DISTRICT"] = df["_VERIFIED_DISTRICT"]
+                df=df.drop(columns=[c for c in ["_MAP_PROJECT_ID","_VERIFIED_DISTRICT"] if c in df], errors="ignore")
+        else:
+            st.warning("District mapping CSV must contain WORK_RECOMMENDATION_DTL_ID and DISTRICT columns.")
 if df.empty:
-    st.error("No project data found. Upload the recommended, sanctioned and completed CSV files in the sidebar.")
+    st.markdown('<div class="gov-top"><div class="kicker">Government-inspired public dashboard</div><h1>Karnataka MPLADS Infrastructure Portal</h1><p>Upload your three MPLADS CSV files or add them beside app.py in your GitHub repository.</p></div>',unsafe_allow_html=True)
+    st.warning("No project data is loaded. Keep mplads_recommended.csv, mplads_sanctioned.csv and mplads_completed.csv beside app.py.")
     st.stop()
 
-df = add_risk_flags(df)
-df = anomaly_screen(df)
-df = run_risk_engine(df)
-id_col = project_id_col(df)
-if id_col is None:
-    df["PROJECT_ID_DISPLAY"] = df.index.astype(str)
-    id_col = "PROJECT_ID_DISPLAY"
+idc=find_col(df,ALIASES["id"]); desc_c=find_col(df,ALIASES["desc"]); con_c=find_col(df,ALIASES["const"]); mp_c=find_col(df,ALIASES["mp"]); dist_c=find_col(df,ALIASES["district"])
+rec_c=find_col(df,ALIASES["recommended"]); san_c=find_col(df,ALIASES["sanctioned"]); spent_c=find_col(df,ALIASES["spent"]); date_c=find_col(df,ALIASES["date"]); status_c=find_col(df,ALIASES["status"])
+df["PROJECT_STAGE_DISPLAY"]=[stage_for_row(r) for _,r in df.iterrows()]
+df["RECOMMENDED_VALUE"]=numeric(df[rec_c]) if rec_c else 0
+df["SANCTIONED_VALUE"]=numeric(df[san_c]) if san_c else 0
+df["SPENT_VALUE"]=numeric(df[spent_c]) if spent_c else 0
+df["CONSTITUENCY_DISPLAY"]=textcol(df,con_c)
+df["MP_DISPLAY"]=textcol(df,mp_c)
+df["DISTRICT_DISPLAY"]=textcol(df,dist_c)
+df["DESCRIPTION_DISPLAY"]=textcol(df,desc_c,"Description unavailable")
+df["PROJECT_ID_DISPLAY"]=textcol(df,idc,"No ID")
 
-for c in ["RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT"]:
-    if c in df: df[c] = to_num(df[c])
+# Risk engine: adapt source exports to the risk-engine interface while retaining original columns.
+try:
+    from risk_engine import run_risk_engine
+    risk_input=df.copy()
+    risk_input["PROJECT_STAGE"]=df["PROJECT_STAGE_DISPLAY"]
+    risk_input["IS_COMPLETED"]=df["PROJECT_STAGE_DISPLAY"].eq("Completed")
+    if "ACTUAL_AMOUNT" not in risk_input: risk_input["ACTUAL_AMOUNT"]=df["SPENT_VALUE"]
+    risk_df=run_risk_engine(risk_input)
+    for c in ["RISK_SCORE","RISK_LEVEL","RISK_EVIDENCE","ML_ANOMALY_SCORE","ML_ANOMALY_FLAG"]:
+        df[c]=risk_df[c].values if c in risk_df else None
+    ml_available=bool(risk_df.attrs.get("ml_model_used",False))
+except Exception as e:
+    df["RISK_SCORE"]=0; df["RISK_LEVEL"]="Not assessed"; df["RISK_EVIDENCE"]="Risk engine unavailable"
+    ml_available=False; st.sidebar.warning(f"Risk engine could not run: {e}")
 
-# Sidebar navigation: original six modules plus all 12 requested additions.
-pages = [
-    "Overview", "Project Explorer", "Financial Intelligence", "AI Investigation",
-    "Karnataka Insights", "Reports Centre",
-    "1. AI Progress Detection", "2. Image Comparison", "3. Quality Screening",
-    "4. GPS Verification", "5. GIS Project Map", "6. Delay Risk Prediction",
-    "7. Budget Utilization", "8. AI Data Assistant", "9. Automated Reports",
-    "10. Fraud & Anomaly Screening", "11. Citizen Feedback", "12. Smart Alerts",
-    "13. Explainable AI Risk Engine"
-]
-page = st.sidebar.radio("NAVIGATION", pages)
-st.sidebar.divider()
-st.sidebar.caption(f"Loaded project records: {len(df):,}")
-st.sidebar.caption("AI flags are screening signals, not proof of wrongdoing.")
+# Global filters
+st.sidebar.markdown("---")
+st.sidebar.subheader("Dashboard filters")
+district_values=safe_unique(df["DISTRICT_DISPLAY"])
+selected_district=st.sidebar.selectbox("District",["All districts"]+district_values)
+stage_values=safe_unique(df["PROJECT_STAGE_DISPLAY"])
+selected_stage=st.sidebar.selectbox("Lifecycle stage",["All stages"]+stage_values)
+search=st.sidebar.text_input("Search project, MP or constituency")
+filtered=df.copy()
+if selected_district!="All districts": filtered=filtered[filtered["DISTRICT_DISPLAY"]==selected_district]
+if selected_stage!="All stages": filtered=filtered[filtered["PROJECT_STAGE_DISPLAY"]==selected_stage]
+if search:
+    mask=pd.Series(False,index=filtered.index)
+    for c in [idc,desc_c,con_c,mp_c]:
+        if c: mask |= filtered[c].astype(str).str.contains(search,case=False,na=False)
+    filtered=filtered[mask]
 
-# Global helper columns
-stage_counts = df.get("PROJECT_STAGE", pd.Series("Unknown", index=df.index)).value_counts()
-recommended_amount = to_num(getcol(df, "RECOMMENDED_AMOUNT")).sum()
-sanctioned_amount = to_num(getcol(df, "SANCTION_AMOUNT")).sum()
-actual_amount = to_num(getcol(df, "ACTUAL_AMOUNT")).sum()
-completed_count = int(getcol(df, "IS_COMPLETED", False).fillna(False).astype(bool).sum())
-sanctioned_count = int(getcol(df, "IS_SANCTIONED", False).fillna(False).astype(bool).sum())
-constituency_count = getcol(df, "CONSTITUENCY").nunique()
-
-def project_table(data, max_rows=500):
-    wanted = [c for c in [id_col, "WORK_DESCRIPTION", "CONSTITUENCY", "MP_NAME", "PROJECT_STAGE",
-                          "RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT", "RISK_REASON"] if c in data]
-    return data[wanted].head(max_rows)
-
-def save_alert(project, typ, severity, message):
-    with sqlite3.connect(DB_PATH) as con:
-        con.execute("INSERT INTO alerts(created_at,project_id,alert_type,severity,message) VALUES(?,?,?,?,?)",
-                    (datetime.now().isoformat(timespec="seconds"), str(project), typ, severity, message))
-
-# ---------------- Original module 1: Overview ----------------
-if page == "Overview":
-    st.markdown('<div class="hero"><h1>🏛️ Karnataka Public Development Portal</h1><p>MPLADS AI Monitor · Project lifecycle, financial intelligence and field monitoring</p></div>', unsafe_allow_html=True)
-    a,b,c,d = st.columns(4)
-    a.metric("Project records", f"{len(df):,}")
-    b.metric("Constituencies", f"{constituency_count:,}")
-    c.metric("Sanctioned", f"{sanctioned_count:,}")
-    d.metric("Completed", f"{completed_count:,}")
-    st.subheader("Financial overview")
-    x,y,z = st.columns(3)
-    x.metric("Recommended amount", money_cr(recommended_amount))
-    y.metric("Sanction amount", money_cr(sanctioned_amount))
-    z.metric("Actual expenditure", money_cr(actual_amount))
-    left,right = st.columns(2)
-    with left:
-        counts = df.get("PROJECT_STAGE", pd.Series("Unknown", index=df.index)).value_counts().rename_axis("Stage").reset_index(name="Records")
-        st.plotly_chart(px.pie(counts, names="Stage", values="Records", hole=.5, title="Project lifecycle distribution"), use_container_width=True)
-    with right:
-        if "CONSTITUENCY" in df:
-            cc = df["CONSTITUENCY"].fillna("Unknown").value_counts().head(12).reset_index()
-            cc.columns=["Constituency","Records"]
-            st.plotly_chart(px.bar(cc, x="Records", y="Constituency", orientation="h", title="Top constituencies by records"), use_container_width=True)
-    st.subheader("Priority review queue")
-    priority = df[df["DELAY_RISK"] | df["ANOMALY_FLAG"]]
-    st.dataframe(project_table(priority), use_container_width=True, hide_index=True)
-    st.caption("Risk and anomaly indicators are transparent rules-based screening; verify source records before action.")
-
-# ---------------- Original module 2: Project Explorer ----------------
-elif page == "Project Explorer":
-    st.title("Project Explorer")
-    q = st.text_input("Search project ID, description, MP or constituency")
-    col1,col2,col3 = st.columns(3)
-    constituencies = ["All"] + sorted(df["CONSTITUENCY"].dropna().astype(str).unique()) if "CONSTITUENCY" in df else ["All"]
-    con_sel = col1.selectbox("Constituency", constituencies)
-    stage_sel = col2.selectbox("Stage", ["All","Recommended","Sanctioned","Completed"])
-    risk_sel = col3.selectbox("Review", ["All","Delay risk","Anomaly flag","No flags"])
-    f = df.copy()
-    if q:
-        cols = [c for c in [id_col,"WORK_DESCRIPTION","MP_NAME","CONSTITUENCY"] if c in f]
-        mask = pd.Series(False,index=f.index)
-        for c in cols: mask |= f[c].astype(str).str.contains(q,case=False,na=False)
-        f=f[mask]
-    if con_sel != "All": f=f[f["CONSTITUENCY"].astype(str)==con_sel]
-    if stage_sel != "All": f=f[f["PROJECT_STAGE"]==stage_sel]
-    if risk_sel=="Delay risk": f=f[f["DELAY_RISK"]]
-    elif risk_sel=="Anomaly flag": f=f[f["ANOMALY_FLAG"]]
-    elif risk_sel=="No flags": f=f[~(f["DELAY_RISK"]|f["ANOMALY_FLAG"])]
-    st.metric("Matching records", f"{len(f):,}")
-    st.dataframe(project_table(f), use_container_width=True, hide_index=True)
-    st.download_button("Download filtered projects CSV", f.to_csv(index=False).encode(), "mplads_filtered_projects.csv","text/csv")
-
-# ---------------- Original module 3: Financial Intelligence ----------------
-elif page == "Financial Intelligence":
-    st.title("Financial Intelligence")
-    k1,k2,k3 = st.columns(3)
-    k1.metric("Recommended",money_cr(recommended_amount))
-    k2.metric("Sanctioned",money_cr(sanctioned_amount))
-    k3.metric("Actual expenditure",money_cr(actual_amount))
-    amount_cols=[c for c in ["RECOMMENDED_AMOUNT","SANCTION_AMOUNT","ACTUAL_AMOUNT"] if c in df]
-    if amount_cols:
-        sums=pd.DataFrame({"Financial measure":amount_cols,"Amount (₹ Cr)":[to_num(df[c]).sum()/1e7 for c in amount_cols]})
-        st.plotly_chart(px.bar(sums,x="Financial measure",y="Amount (₹ Cr)",text_auto=".2f",title="Recorded financial amounts"),use_container_width=True)
-    if "WORK_CATEGORY" in df and "SANCTION_AMOUNT" in df:
-        cat=df.groupby("WORK_CATEGORY",dropna=False)["SANCTION_AMOUNT"].sum().reset_index()
-        cat["Sanction (₹ Cr)"]=cat["SANCTION_AMOUNT"]/1e7
-        st.plotly_chart(px.bar(cat.sort_values("Sanction (₹ Cr)",ascending=False).head(15),x="WORK_CATEGORY",y="Sanction (₹ Cr)",title="Sanction amount by work category"),use_container_width=True)
-    st.info("Financial totals are sums of the available lifecycle records. Check for duplicate IDs and overlapping lifecycle records before treating totals as unique-project expenditure.")
-
-# ---------------- Original module 4: AI Investigation ----------------
-elif page == "AI Investigation":
-    st.title("AI Investigation & Review")
-    c1,c2,c3=st.columns(3)
-    c1.metric("IQR anomaly flags",int(df["ANOMALY_FLAG"].sum()))
-    c2.metric("Delay screening flags",int(df["DELAY_RISK"].sum()))
-    c3.metric("Total records for review",int((df["ANOMALY_FLAG"]|df["DELAY_RISK"]).sum()))
-    st.caption("These are explainable screening rules, not a trained fraud model or a finding of misconduct.")
-    st.dataframe(df[df["ANOMALY_FLAG"]|df["DELAY_RISK"]][[c for c in [id_col,"WORK_DESCRIPTION","CONSTITUENCY","SANCTION_AMOUNT","RISK_REASON","ANOMALY_REASON"] if c in df]],use_container_width=True,hide_index=True)
-
-# ---------------- Original module 5: Karnataka Insights ----------------
-elif page == "Karnataka Insights":
-    st.title("Karnataka Development Insights")
-    if "CONSTITUENCY" in df:
-        stats=df.groupby("CONSTITUENCY",dropna=False).agg(Records=(id_col,"count")).reset_index().sort_values("Records",ascending=False)
-        st.dataframe(stats,use_container_width=True,hide_index=True)
-        st.plotly_chart(px.bar(stats.head(20),x="CONSTITUENCY",y="Records",title="Constituency-wise project records"),use_container_width=True)
-    else: st.warning("Constituency column not available.")
-    st.info("A geographic map requires verified latitude/longitude. We do not infer coordinates from constituency names.")
-
-# ---------------- Original module 6: Reports Centre ----------------
-elif page == "Reports Centre":
-    st.title("Reports Centre")
-    st.write("Export current project dataset and screening queue.")
-    st.download_button("Download full monitoring dataset (CSV)",df.to_csv(index=False).encode(),"mplads_monitoring_dataset.csv","text/csv")
-    st.download_button("Download review queue (CSV)",df[df["ANOMALY_FLAG"]|df["DELAY_RISK"]].to_csv(index=False).encode(),"mplads_review_queue.csv","text/csv")
-    pdf=make_pdf_report("MPLADS Monitoring Summary",
-        [f"Generated: {datetime.now().strftime('%d %b %Y %H:%M')}",f"Project records: {len(df):,}",f"Sanctioned records: {sanctioned_count:,}",f"Completed records: {completed_count:,}",f"Delay screening flags: {int(df['DELAY_RISK'].sum()):,}",f"Anomaly screening flags: {int(df['ANOMALY_FLAG'].sum()):,}"],
-        project_table(df,35))
-    if pdf: st.download_button("Download PDF summary",pdf.getvalue(),"mplads_summary.pdf","application/pdf")
-    else: st.warning("PDF library unavailable. CSV exports remain available.")
-
-# ---------------- New 1: AI progress detection ----------------
-elif page == "1. AI Progress Detection":
-    st.title("1. AI Progress Detection")
-    st.info("For a defensible demo, progress is recorded from dated field inspections. Image-only progress percentages are not invented.")
-    choices=df[id_col].astype(str).drop_duplicates().head(2000).tolist()
-    pid=st.selectbox("Select project ID",choices)
-    progress=st.slider("Verified physical progress (%)",0,100,0,5)
-    notes=st.text_area("Inspection notes / evidence")
-    photo=st.file_uploader("Optional inspection photograph",type=["jpg","jpeg","png"])
-    if st.button("Save progress inspection",type="primary"):
-        h=hashlib.sha256(photo.getvalue()).hexdigest() if photo else ""
-        with sqlite3.connect(DB_PATH) as con:
-            con.execute("INSERT INTO inspections(created_at,project_id,progress,notes,photo_hash) VALUES(?,?,?,?,?)",
-                        (datetime.now().isoformat(timespec="seconds"),pid,progress,notes,h))
-        st.success("Inspection saved.")
-    with sqlite3.connect(DB_PATH) as con: hist=pd.read_sql_query("SELECT * FROM inspections WHERE project_id=? ORDER BY created_at",(con),params=(pid,))
-    if not hist.empty:
-        st.plotly_chart(px.line(hist,x="created_at",y="progress",markers=True,title="Recorded inspection progress history"),use_container_width=True)
-        st.dataframe(hist,use_container_width=True,hide_index=True)
-    else: st.caption("No inspection history recorded for this project yet.")
-
-# ---------------- New 2: Image comparison ----------------
-elif page == "2. Image Comparison":
-    st.title("2. Before / After Image Comparison")
-    before=st.file_uploader("Earlier site photograph",type=["jpg","jpeg","png"],key="before")
-    after=st.file_uploader("Later site photograph",type=["jpg","jpeg","png"],key="after")
-    if before and after:
-        im1=Image.open(before).convert("RGB"); im2=Image.open(after).convert("RGB")
-        a,b=st.columns(2); a.image(im1,caption="Earlier image",use_container_width=True); b.image(im2,caption="Later image",use_container_width=True)
-        st.caption("Images are resized for a simple pixel-level comparison. This does not establish construction progress.")
-        size=(256,256); x=im1.resize(size); y=im2.resize(size)
-        diff=ImageChops.difference(x,y)
-        score=sum(ImageStat.Stat(diff).mean)/3
-        st.metric("Average pixel difference (0–255)",f"{score:.1f}")
-        st.image(diff,caption="Visual difference heatmap (brighter = more pixel difference)",use_container_width=True)
-        st.info("Lighting, camera angle and weather can change this score. A human reviewer must assess actual work progress.")
-
-# ---------------- New 3: Quality screening ----------------
-elif page == "3. Quality Screening":
-    st.title("3. Construction Image Quality Screening")
-    st.warning("This first version checks image clarity and visual texture only. It is NOT a trained crack/structural-defect detector.")
-    img=st.file_uploader("Upload construction photograph",type=["jpg","jpeg","png"])
-    if img:
-        im=Image.open(img).convert("L")
-        st.image(img,caption="Uploaded inspection image",use_container_width=True)
-        import numpy as np
-        arr=np.asarray(im.resize((256,256)),dtype="float32")
-        sharp=float(np.var(np.diff(arr,axis=0))+np.var(np.diff(arr,axis=1)))
-        st.metric("Image sharpness indicator",f"{sharp:.1f}")
-        if sharp < 150: st.warning("Image may be blurry or lack detail. Capture a clearer photograph.")
-        else: st.success("Image has measurable detail. This does not certify construction quality.")
-        st.text_area("Reviewer defect observations",placeholder="Record visible cracks, damage, incomplete work or other concerns.")
-
-# ---------------- New 4: GPS verification ----------------
-elif page == "4. GPS Verification":
-    st.title("4. GPS Location Verification")
-    st.caption("Enter registered project coordinates and photo/device coordinates. The tool calculates distance.")
-    c1,c2=st.columns(2)
-    with c1:
-        st.subheader("Registered project location")
-        lat1=st.number_input("Project latitude",min_value=-90.0,max_value=90.0,value=12.9716,format="%.6f")
-        lon1=st.number_input("Project longitude",min_value=-180.0,max_value=180.0,value=77.5946,format="%.6f")
-    with c2:
-        st.subheader("Photograph / field location")
-        lat2=st.number_input("Photo latitude",min_value=-90.0,max_value=90.0,value=12.9716,format="%.6f")
-        lon2=st.number_input("Photo longitude",min_value=-180.0,max_value=180.0,value=77.5946,format="%.6f")
-    threshold=st.slider("Allowed distance (metres)",25,2000,250)
-    rad=6371000
-    p1,p2=math.radians(lat1),math.radians(lat2)
-    dp=math.radians(lat2-lat1); dl=math.radians(lon2-lon1)
-    aa=math.sin(dp/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
-    distance=2*rad*math.asin(math.sqrt(aa))
-    st.metric("Distance between coordinates",f"{distance:.1f} m")
-    if distance<=threshold: st.success("Within configured distance threshold.")
-    else: st.error("Outside configured distance threshold. Manual verification required.")
-    st.caption("This verifies only the coordinates entered, not their authenticity. EXIF metadata can be missing or altered.")
-
-# ---------------- New 5: Interactive Karnataka district choropleth ----------------
-elif page == "5. GIS Project Map":
-    st.title("5. Interactive Karnataka District Map")
-    st.markdown("Explore Karnataka's district boundaries and MPLADS project distribution. Hover over a district for details; zoom and pan to explore.")
-
-    import json
-    import urllib.request
-
-    GEOJSON_PATH = BASE / "karnataka_districts.geojson"
-    GEOJSON_URLS = [
-        "https://cdn.jsdelivr.net/gh/udit-001/india-maps-data@2884453/geojson/states/karnataka.geojson",
-        "https://raw.githubusercontent.com/datameet/maps/master/Districts/karnataka.geojson",
-    ]
-
-    @st.cache_data(show_spinner=False, ttl=86400)
-    def load_karnataka_geojson(local_path):
-        # Prefer a locally uploaded GeoJSON; otherwise fetch a public district-boundary file.
-        if Path(local_path).exists():
-            with open(local_path, "r", encoding="utf-8") as f:
-                return json.load(f), "Local karnataka_districts.geojson"
-        last_error = None
-        for url in GEOJSON_URLS:
-            try:
-                req = urllib.request.Request(url, headers={"User-Agent": "MPLADS-AI-Monitor/1.0"})
-                with urllib.request.urlopen(req, timeout=20) as response:
-                    geo = json.loads(response.read().decode("utf-8"))
-                if geo.get("type") == "FeatureCollection" and geo.get("features"):
-                    return geo, url
-            except Exception as exc:
-                last_error = str(exc)
-        raise RuntimeError(f"Could not load Karnataka district boundaries. Add karnataka_districts.geojson beside app.py. Details: {last_error}")
-
-    def clean_district_name(value):
-        value = str(value or "").strip().lower()
-        value = re.sub(r"[^a-z0-9]+", "", value)
-        aliases = {
-            "bangaloreurban": "bengaluruurban", "bangaloreurb": "bengaluruurban",
-            "bangalorerural": "bengalururural", "bangalorerur": "bengalururural",
-            "belgaum": "belagavi", "gulbarga": "kalaburagi", "bellary": "ballari",
-            "bijapur": "vijayapura", "mysore": "mysuru", "tumkur": "tumakuru",
-            "shimoga": "shivamogga", "chickmagalur": "chikkamagaluru",
-            "chikmagalur": "chikkamagaluru", "chikballapur": "chikkaballapura",
-            "uttarkannada": "uttarakannada", "northkannada": "uttarakannada",
-            "southkannada": "dakshin kannada".replace(" ", ""),
-            "chamarajnagar": "chamarajanagara", "chamrajnagar": "chamarajanagara",
-        }
-        return aliases.get(value, value)
-
-    district_candidates = ["DISTRICT", "DISTRICT_NAME", "DISTRICTNAME", "DISTRICT_NM", "WORK_DISTRICT"]
-    district_col = next((c for c in district_candidates if c in df.columns), None)
-    map_df = df.copy()
-    st.caption("Your source MPLADS exports do not include project GPS coordinates. District boundaries are shown from a public GeoJSON boundary dataset. Project counts are only coloured when a verified project-to-district mapping is supplied.")
-
-    # District-level project attribution must come from verified records, never guessed from a constituency.
-    district_upload = st.file_uploader(
-        "Upload verified project-to-district CSV (optional)", type=["csv"], key="district_mapping_upload"
-    )
-    if district_upload is not None:
-        try:
-            lookup = pd.read_csv(district_upload)
-            required = {"WORK_RECOMMENDATION_DTL_ID", "DISTRICT"}
-            if not required.issubset(lookup.columns) or "WORK_RECOMMENDATION_DTL_ID" not in map_df.columns:
-                st.error("CSV must contain WORK_RECOMMENDATION_DTL_ID and DISTRICT columns.")
-            else:
-                lookup = lookup[["WORK_RECOMMENDATION_DTL_ID", "DISTRICT"]].copy()
-                lookup["WORK_RECOMMENDATION_DTL_ID"] = normalise_id(lookup["WORK_RECOMMENDATION_DTL_ID"])
-                map_df["WORK_RECOMMENDATION_DTL_ID"] = normalise_id(map_df["WORK_RECOMMENDATION_DTL_ID"])
-                map_df = map_df.drop(columns=[district_col], errors="ignore") if district_col else map_df
-                map_df = map_df.merge(lookup.drop_duplicates("WORK_RECOMMENDATION_DTL_ID"), on="WORK_RECOMMENDATION_DTL_ID", how="left")
-                district_col = "DISTRICT"
-                st.success(f"Verified district mapping loaded: {map_df['DISTRICT'].notna().sum():,} project records matched.")
-        except Exception as exc:
-            st.error(f"Could not read district mapping CSV: {exc}")
-
-    if district_col:
-        map_df["DISTRICT_LABEL"] = map_df[district_col].astype(str).str.strip()
-        map_df = map_df[map_df["DISTRICT_LABEL"].ne("") & map_df["DISTRICT_LABEL"].str.lower().ne("nan")].copy()
-    else:
-        map_df["DISTRICT_LABEL"] = ""
-
+# Official-style Karnataka identity header (prototype, not a government website)
+identity_left, identity_mid, identity_right = st.columns([1, 6, 1])
+with identity_left:
     try:
-        geojson, geo_source = load_karnataka_geojson(str(GEOJSON_PATH))
-        # Detect the district-name field used by the downloaded GeoJSON.
-        prop_keys = list((geojson["features"][0].get("properties") or {}).keys())
-        preferred = ["name", "dtname", "DISTRICT", "district", "DISTRICT_NAME", "NAME_2", "dt_name"]
-        geo_name_key = next((k for k in preferred if k in prop_keys), None)
-        if not geo_name_key:
-            geo_name_key = next((k for k in prop_keys if "name" in k.lower() or "dist" in k.lower()), None)
-        if not geo_name_key:
-            raise ValueError(f"Cannot identify district-name property in GeoJSON. Properties: {prop_keys}")
+        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Karnataka.svg", width=92)
+    except Exception:
+        st.markdown("### ಕರ್ನಾಟಕ")
+with identity_mid:
+    st.markdown("""
+    <div style="text-align:center;padding:4px 0 8px">
+      <div style="font-size:12px;letter-spacing:2px;font-weight:800;color:#A83232">ಸರ್ಕಾರ ಕರ್ನಾಟಕ · GOVERNMENT OF KARNATAKA</div>
+      <div style="font-family:'Playfair Display',serif;font-size:clamp(22px,3vw,34px);font-weight:800;color:#092F26">PUBLIC WORKS DEPARTMENT</div>
+      <div style="font-size:12px;letter-spacing:1.4px;color:#68766E;font-weight:700">MPLADS PROJECT MONITORING & INFRASTRUCTURE INTELLIGENCE</div>
+    </div>
+    """, unsafe_allow_html=True)
+with identity_right:
+    # Small Karnataka silhouette recreated from the user's reference image.
+    # The map is embedded in this file, so no separate image upload is required.
+    map_bytes = base64.b64decode(KARNATAKA_MAP_B64)
+    st.image(io.BytesIO(map_bytes), width=76)
+    st.caption("ಕರ್ನಾಟಕ")
 
-        for feature in geojson["features"]:
-            props = feature.setdefault("properties", {})
-            props["_district_key"] = clean_district_name(props.get(geo_name_key, ""))
-            props["_district_label"] = str(props.get(geo_name_key, "")).strip()
+st.markdown('''<div class="gov-top"><div class="kicker">Karnataka • Public Works • Infrastructure monitoring</div><h1>Karnataka MPLADS Infrastructure Development & Monitoring Portal</h1><p>Project lifecycle · District intelligence · Financial monitoring · Explainable risk screening</p></div>''',unsafe_allow_html=True)
+st.caption(f"Displaying {len(filtered):,} of {len(df):,} deduplicated project records · Source files: {sum(not x.empty for x in [rec,san,com])}/3")
 
-        district_summary = pd.DataFrame(columns=["DISTRICT_KEY", "DISTRICT", "TOTAL_PROJECTS", "RECOMMENDED", "SANCTIONED", "COMPLETED", "SANCTION_AMOUNT", "ACTUAL_AMOUNT"])
-        if district_col and not map_df.empty:
-            map_df["DISTRICT_KEY"] = map_df["DISTRICT_LABEL"].map(clean_district_name)
-            district_summary = map_df.groupby("DISTRICT_KEY").agg(
-                DISTRICT=("DISTRICT_LABEL", "first"),
-                TOTAL_PROJECTS=(id_col, "nunique"),
-                RECOMMENDED=("IS_RECOMMENDED", "sum"),
-                SANCTIONED=("IS_SANCTIONED", "sum"),
-                COMPLETED=("IS_COMPLETED", "sum"),
-                SANCTION_AMOUNT=("SANCTION_AMOUNT", "sum"),
-                ACTUAL_AMOUNT=("ACTUAL_AMOUNT", "sum"),
-            ).reset_index()
+# Sidebar nav
+pages=["Executive Overview","Karnataka District Map","Project Lifecycle","Financial Intelligence","MP & Constituency","AI Investigation & Delays","Project Explorer","Infrastructure Gallery","Project Evidence & Progress","Reports Centre","Citizen Feedback","Data Quality & Assistant"]
+page=st.sidebar.radio("PORTAL MODULES",pages,index=0)
 
-        all_geo_names = [f.get("properties", {}).get("_district_label", "") for f in geojson["features"]]
-        geo_keys = {f.get("properties", {}).get("_district_key", "") for f in geojson["features"]}
-        # Keep every polygon visible; unmatched districts have null project counts rather than fabricated zeros.
-        plot_df = pd.DataFrame({"DISTRICT_KEY": list(geo_keys)})
-        plot_df = plot_df.merge(district_summary, on="DISTRICT_KEY", how="left")
-        plot_df["MAP_VALUE"] = plot_df["TOTAL_PROJECTS"]
-        plot_df["HOVER_PROJECTS"] = plot_df["TOTAL_PROJECTS"].apply(lambda x: "Not available" if pd.isna(x) else f"{int(x):,}")
-        plot_df["DISTRICT_DISPLAY"] = plot_df["DISTRICT"].fillna(plot_df["DISTRICT_KEY"].str.title())
+# Core totals from deduplicated lifecycle records
+stage_counts=filtered["PROJECT_STAGE_DISPLAY"].value_counts()
+total=len(filtered); n_rec=int((filtered.PROJECT_STAGE_DISPLAY=="Recommended").sum()); n_san=int((filtered.PROJECT_STAGE_DISPLAY=="Sanctioned").sum()); n_com=int((filtered.PROJECT_STAGE_DISPLAY=="Completed").sum())
+rec_total=filtered.RECOMMENDED_VALUE.sum(); san_total=filtered.SANCTIONED_VALUE.sum(); spent_total=filtered.SPENT_VALUE.sum()
+util=spent_total/san_total*100 if san_total>0 else None
 
-        if district_col and not district_summary.empty:
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Districts with mapped projects", f"{district_summary['DISTRICT_KEY'].nunique():,}")
-            c2.metric("Projects assigned to districts", f"{district_summary['TOTAL_PROJECTS'].sum():,}")
-            c3.metric("Completed projects", f"{district_summary['COMPLETED'].sum():,}")
-            color_title = "Projects mapped to district"
-            hover_data = {"TOTAL_PROJECTS": True, "RECOMMENDED": True, "SANCTIONED": True, "COMPLETED": True, "SANCTION_AMOUNT": ":,.0f", "ACTUAL_AMOUNT": ":,.0f", "DISTRICT_KEY": False}
-        else:
-            st.warning("District boundaries are ready, but the project CSV has no district field. Upload a verified mapping CSV to colour the districts by project totals. The map will still display all district boundaries below.")
-            color_title = "District project totals (data not yet supplied)"
-            hover_data = {"DISTRICT_KEY": False}
+# ---------------- EXECUTIVE OVERVIEW ----------------
+if page=="Executive Overview":
+    # Prominent real photograph of Vidhana Soudha, Bengaluru.
+    vidhana_url = "https://upload.wikimedia.org/wikipedia/commons/thumb/0/01/Vidhana_Soudha%2C_Bengaluru.jpg/1280px-Vidhana_Soudha%2C_Bengaluru.jpg"
+    st.image(vidhana_url, use_container_width=True, caption="Vidhana Soudha, Bengaluru — seat of the Karnataka Legislature")
+    st.markdown('''<div class="hero"><span class="hero-pill">GOVERNMENT OF KARNATAKA · MPLADS MONITOR</span><h2>Karnataka’s development, progress and public infrastructure</h2><p>Track project recommendations, sanctions, completion and financial progress across Karnataka through one development monitoring dashboard.</p><small style="color:#f1dfb4;font-weight:600">Vidhana Soudha, Bengaluru · State Legislature of Karnataka</small></div>''',unsafe_allow_html=True)
+    st.caption("Vidhana Soudha photograph by Quantumtunneling / Wikimedia Commons · CC BY-SA 4.0.")
+    section("State leadership & department")
+    leader1, leader2 = st.columns(2, gap="large")
+    with leader1:
+        st.image("https://bbmpeaasthi.karnataka.gov.in/Assets/CM.jpeg", use_container_width=True)
+        st.markdown("**Shri D. K. Shivakumar**")
+        st.caption("Hon’ble Chief Minister of Karnataka")
+    with leader2:
+        st.image("https://www.donate.maheshfoundation.co/images/Satish%20Jarkiholi.png", use_container_width=True)
+        st.markdown("**Shri Satish L. Jarkiholi**")
+        st.caption("Hon’ble Minister for Public Works Department (PWD), Karnataka")
+    st.markdown('<div class="info-strip">Leadership portraits are reference images from publicly accessible sources. This is an independent academic/demo monitoring prototype, not an official Government of Karnataka or KPWD website. MPLADS is a Government of India scheme; PWD may be an implementing agency for eligible works.</div>', unsafe_allow_html=True)
+    section("Executive snapshot")
+    a,b,c,d=st.columns(4); a.metric("Unique project records",f"{total:,}"); b.metric("Recommended",f"{n_rec:,}"); c.metric("Sanctioned",f"{n_san:,}"); d.metric("Completed",f"{n_com:,}")
+    e,f,g,h=st.columns(4); e.metric("Recommended value",money(rec_total)); f.metric("Sanctioned value",money(san_total)); g.metric("Recorded expenditure",money(spent_total)); h.metric("Recorded utilisation",f"{util:.1f}%" if util is not None else "Not available")
+    section("Project lifecycle and constituency distribution")
+    left,right=st.columns(2)
+    with left:
+        s=filtered.PROJECT_STAGE_DISPLAY.value_counts().rename_axis("Stage").reset_index(name="Projects")
+        fig=px.pie(s,names="Stage",values="Projects",hole=.62,color_discrete_sequence=[PALETTE['forest'],PALETTE['gold'],"#8BAF9B",PALETTE['red'],"#B9B5A9"])
+        fig.update_layout(title="Lifecycle distribution",paper_bgcolor=PALETTE['paper'],plot_bgcolor=PALETTE['paper'],legend_title="Stage")
+        st.plotly_chart(fig,use_container_width=True)
+    with right:
+        top=filtered.CONSTITUENCY_DISPLAY.value_counts().head(12).rename_axis("Constituency").reset_index(name="Projects")
+        fig=px.bar(top,x="Projects",y="Constituency",orientation="h",color="Projects",color_continuous_scale=[[0,"#C8D8CE"],[1,PALETTE['forest']]])
+        fig.update_layout(title="Top constituencies by project records",yaxis={"categoryorder":"total ascending"},paper_bgcolor=PALETTE['paper'],plot_bgcolor=PALETTE['paper'])
+        st.plotly_chart(fig,use_container_width=True)
+    section("Infrastructure across Karnataka")
+    st.caption("Illustrative infrastructure photographs for the dashboard design. They are not evidence of specific MPLADS-funded works.")
+    infrastructure_photos = [
+        ("Road construction & connectivity", "Road development and improved village-to-town access", "https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=1200"),
+        ("Bridges & transport links", "Bridge structures and public connectivity", "https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1200"),
+        ("Public buildings", "Government and community infrastructure", "https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1200"),
+        ("Rural development works", "Construction activity and rural infrastructure", "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1200"),
+        ("Urban infrastructure", "Public spaces and civic infrastructure improvements", "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1200"),
+        ("Road paving & resurfacing", "Road surfacing, asphalt and maintenance works", "https://images.unsplash.com/photo-1519003722824-194d4455a60c?w=1200"),
+        ("Bridge deck construction", "Structural works for bridges and crossings", "https://images.unsplash.com/photo-1545459720-aac8509eb02d?w=1200"),
+        ("School & public facilities", "Community facilities and public-use buildings", "https://images.unsplash.com/photo-1590579491624-f98f36d4c763?w=1200"),
+        ("Site development & civic works", "Construction sites, drainage and civic improvements", "https://images.unsplash.com/photo-1590486803833-1c5dc8baa6c3?w=1200"),
+    ]
+    photo_cols = st.columns(3)
+    for idx, (photo_title, photo_desc, photo_url) in enumerate(infrastructure_photos):
+        with photo_cols[idx % 3]:
+            st.image(photo_url, use_container_width=True)
+            st.markdown(f"**{photo_title}**")
+            st.caption(photo_desc)
+    st.markdown('<div class="info-strip">These are illustrative reference images, not verified photographs of named MPLADS projects. Upload actual site photographs in Project Evidence & Progress.</div>', unsafe_allow_html=True)
+    section("AI review snapshot")
+    r1,r2,r3=st.columns(3); r1.metric("High-priority review flags",int((filtered.RISK_LEVEL=="High").sum())); r2.metric("Medium-priority flags",int((filtered.RISK_LEVEL=="Medium").sum())); r3.metric("ML model", "Isolation Forest active" if ml_available else "Rule-based checks")
+    st.caption("Risk scores are prioritisation signals only; they do not prove fraud, misconduct or poor implementation.")
 
-        fig = px.choropleth(
-            plot_df,
-            geojson=geojson,
-            locations="DISTRICT_KEY",
-            featureidkey="properties._district_key",
-            color="MAP_VALUE" if district_col and not district_summary.empty else None,
-            color_continuous_scale="Tealgrn",
-            hover_name="DISTRICT_DISPLAY",
-            hover_data=hover_data,
-            title="Karnataka — District-wise MPLADS Project Distribution",
-        )
-        fig.update_geos(fitbounds="locations", visible=False, showcountries=False, showcoastlines=False, showland=True, landcolor="#0b1d30", bgcolor="rgba(0,0,0,0)")
-        fig.update_traces(marker_line_color="#b8d8e8", marker_line_width=1.15, opacity=0.88, showscale=bool(district_col and not district_summary.empty), colorbar_title="Projects")
-        fig.update_layout(
-            height=680, margin={"r": 5, "t": 65, "l": 5, "b": 5},
-            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-            font={"color": "#eaf5ff"}, title_font_size=20,
-        )
+# ---------------- DISTRICT MAP ----------------
+elif page=="Karnataka District Map":
+    section("Karnataka district intelligence map")
+    st.write("Explore district boundaries and project totals. The uploaded MPLADS source exports currently do not contain a district column, so the map will not invent district-level project counts.")
+    geo=None
+    if up_geo is not None:
+        try: geo=json.load(up_geo)
+        except Exception as e: st.error(f"GeoJSON could not be read: {e}")
+    if geo is None:
+        # Try a public Karnataka district boundary GeoJSON. Upload a local verified file if outbound access is blocked.
         try:
-            selected = st.plotly_chart(fig, use_container_width=True, key="karnataka_district_choropleth", on_select="rerun", selection_mode="points")
-            selected_points = selected.selection.points if hasattr(selected, "selection") else []
-            if selected_points:
-                selected_key = selected_points[0].get("location")
-                if selected_key and not district_summary.empty:
-                    chosen = district_summary[district_summary["DISTRICT_KEY"].eq(selected_key)]
-                    if not chosen.empty:
-                        st.subheader(f"{chosen.iloc[0]['DISTRICT']} — project details")
-                        st.dataframe(chosen, use_container_width=True, hide_index=True)
-        except TypeError:
-            st.plotly_chart(fig, use_container_width=True, key="karnataka_district_choropleth_fallback")
+            import requests
+            @st.cache_data(ttl=86400,show_spinner=False)
+            def fetch_geo():
+                urls=["https://raw.githubusercontent.com/civictech-India/INDIA-GEO-JSON-Datasets/main/Karnataka_District_Boundary.json","https://raw.githubusercontent.com/datta07/INDIAN-SHAPEFILES/master/STATES/KARNATAKA/KARNATAKA_DISTRICTS.geojson"]
+                for u in urls:
+                    try:
+                        rr=requests.get(u,timeout=15); rr.raise_for_status(); data=rr.json()
+                        if data.get("features"): return data
+                    except Exception: continue
+                return None
+            geo=fetch_geo()
+        except Exception: geo=None
+    if geo and geo.get("features"):
+        first=geo["features"][0].get("properties",{})
+        props=list(first.keys())
+        name_prop=st.selectbox("District name field in boundary file",props,index=0 if props else None) if props else None
+        if name_prop:
+            boundary_names=[str(f.get("properties",{}).get(name_prop,"")) for f in geo["features"]]
+            if dist_c:
+                sums=filtered.groupby("DISTRICT_DISPLAY").size().to_dict()
+                mapdf=pd.DataFrame({"District":boundary_names})
+                mapdf["Projects"]=[sums.get(n,0) for n in boundary_names]
+                mapdf["Data status"]=["Matched" if n in sums else "No project match" for n in boundary_names]
+                fig=px.choropleth(mapdf,geojson=geo,locations="District",featureidkey=f"properties.{name_prop}",color="Projects",hover_name="District",hover_data=["Projects","Data status"],color_continuous_scale=[[0,"#F0E8D5"],[.5,"#A8BFAE"],[1,PALETTE['forest']]])
+                fig.update_geos(fitbounds="locations",visible=False); fig.update_layout(height=680,margin=dict(l=0,r=0,t=20,b=0),paper_bgcolor=PALETTE['ivory'])
+                st.plotly_chart(fig,use_container_width=True)
+            else:
+                mapdf=pd.DataFrame({"District":boundary_names,"Boundary available":[1]*len(boundary_names)})
+                fig=px.choropleth(mapdf,geojson=geo,locations="District",featureidkey=f"properties.{name_prop}",color="Boundary available",hover_name="District",color_discrete_sequence=[PALETTE['emerald']])
+                fig.update_geos(fitbounds="locations",visible=False); fig.update_layout(height=680,margin=dict(l=0,r=0,t=20,b=0),showlegend=False,paper_bgcolor=PALETTE['ivory'])
+                st.plotly_chart(fig,use_container_width=True)
+                st.warning("Your three source CSVs do not have a DISTRICT / DISTRICT_NAME column. This is a boundary map only; project counts cannot be assigned to districts until verified district data is added.")
+    else:
+        st.error("Could not load district boundaries automatically. Upload a Karnataka district GeoJSON file using the sidebar uploader.")
+    st.markdown("**Boundary data reference:** civictech-India India Geo-JSON Datasets / Karnataka district boundary file. Confirm boundary vintage and attribution before formal publication.")
+    if not dist_c and idc:
+        mapping_template=pd.DataFrame({idc:df[idc].dropna().drop_duplicates().astype(str), "DISTRICT":""})
+        st.download_button("Download project-to-district mapping template", mapping_template.to_csv(index=False).encode(), "mplads_district_mapping.csv", "text/csv")
+        st.caption("Fill the DISTRICT column using verified project records, then upload the completed mapping CSV in the sidebar. Do not infer district names from constituency names.")
+    if dist_c:
+        st.dataframe(filtered.groupby("DISTRICT_DISPLAY").size().rename("Projects").reset_index(),use_container_width=True)
 
-        st.caption(f"Boundary source: {geo_source}. District boundaries are geographic reference data; project attribution comes only from the supplied MPLADS district field or verified mapping CSV.")
-        if not district_summary.empty:
-            st.subheader("District-wise project summary")
-            st.dataframe(district_summary.sort_values("TOTAL_PROJECTS", ascending=False), use_container_width=True, hide_index=True)
-            st.download_button("Download district-wise summary CSV", district_summary.to_csv(index=False).encode("utf-8"), "mplads_district_summary.csv", "text/csv")
-        else:
-            st.info("To enable project-count colouring and district drill-down, upload a CSV with columns: WORK_RECOMMENDATION_DTL_ID,DISTRICT.")
-    except Exception as exc:
-        st.error(f"Karnataka district map could not be loaded: {exc}")
-        st.markdown("Download the district boundary file and place it beside app.py using the exact filename `karnataka_districts.geojson`.")
-        st.code("karnataka_districts.geojson", language="text")
+# ---------------- PROJECT LIFECYCLE ----------------
+elif page=="Project Lifecycle":
+    section("Recommended → Sanctioned → Completed")
+    st.caption("The three lifecycle CSV exports are merged using the project recommendation ID where available to avoid double-counting repeated lifecycle records.")
+    a,b,c=st.columns(3); a.metric("Recommended",f"{n_rec:,}",money(rec_total)); b.metric("Sanctioned",f"{n_san:,}",money(san_total)); c.metric("Completed",f"{n_com:,}",money(spent_total))
+    st.plotly_chart(px.funnel(pd.DataFrame({"Stage":["Recommended","Sanctioned","Completed"],"Projects":[n_rec,n_san,n_com]}),x="Projects",y="Stage",title="Lifecycle funnel",color="Stage",color_discrete_sequence=[PALETTE['emerald'],PALETTE['gold'],"#8BAF9B"]),use_container_width=True)
+    if status_c:
+        st.plotly_chart(px.bar(filtered[status_c].fillna("Not specified").value_counts().rename_axis("Work stage").reset_index(name="Records"),x="Records",y="Work stage",orientation="h",title="Reported work-stage breakdown",color="Records",color_continuous_scale=[[0,"#D9E3D9"],[1,PALETTE['forest']]]),use_container_width=True)
+    st.dataframe(filtered[[c for c in [idc,desc_c,con_c,mp_c,status_c,"PROJECT_STAGE_DISPLAY"] if c]],use_container_width=True,hide_index=True)
 
-# ---------------- New 6: Delay risk ----------------
-elif page == "6. Delay Risk Prediction":
-    st.title("6. Delay Risk Screening")
-    st.info("This is a transparent rule-based risk screen, not a trained predictive model. Reliable prediction needs planned completion dates and historical progress.")
-    st.metric("Records flagged by current rules",int(df["DELAY_RISK"].sum()))
-    risk=df[df["DELAY_RISK"]]
-    st.dataframe(project_table(risk),use_container_width=True,hide_index=True)
-    st.download_button("Download delay review queue",risk.to_csv(index=False).encode(),"mplads_delay_review.csv","text/csv")
+# ---------------- FINANCIAL INTELLIGENCE ----------------
+elif page=="Financial Intelligence":
+    section("Financial intelligence")
+    a,b,c,d=st.columns(4); a.metric("Recommended",money(filtered.RECOMMENDED_VALUE.sum())); b.metric("Sanctioned",money(filtered.SANCTIONED_VALUE.sum())); c.metric("Recorded expenditure",money(filtered.SPENT_VALUE.sum())); d.metric("Recorded utilisation",f"{util:.1f}%" if util is not None else "Not available")
+    st.caption("Amounts are summed from the matching lifecycle records after project-ID deduplication. Missing values are treated as zero for aggregation, not as proof of zero expenditure.")
+    fin=pd.DataFrame({"Stage":["Recommended","Sanctioned","Recorded expenditure"],"Amount (₹)": [filtered.RECOMMENDED_VALUE.sum(),filtered.SANCTIONED_VALUE.sum(),filtered.SPENT_VALUE.sum()]})
+    st.plotly_chart(px.bar(fin,x="Stage",y="Amount (₹)",color="Stage",color_discrete_sequence=[PALETTE['forest'],PALETTE['gold'],"#8BAF9B"],title="Financial lifecycle comparison"),use_container_width=True)
+    if con_c:
+        by=filtered.groupby("CONSTITUENCY_DISPLAY").agg(Projects=("PROJECT_STAGE_DISPLAY","size"),Recommended=("RECOMMENDED_VALUE","sum"),Sanctioned=("SANCTIONED_VALUE","sum"),Expenditure=("SPENT_VALUE","sum")).reset_index().sort_values("Sanctioned",ascending=False)
+        st.plotly_chart(px.bar(by.head(15),x="CONSTITUENCY_DISPLAY",y="Sanctioned",color="Sanctioned",title="Top constituencies by recorded sanctioned amount",color_continuous_scale=[[0,"#D9E3D9"],[1,PALETTE['forest']]]),use_container_width=True)
+        st.dataframe(by,use_container_width=True,hide_index=True)
+    st.download_button("Download financial summary CSV",fin.to_csv(index=False).encode(),"mplads_financial_summary.csv","text/csv")
 
-# ---------------- New 7: Budget ----------------
-elif page == "7. Budget Utilization":
-    st.title("7. Budget Utilization Monitoring")
-    c1,c2,c3=st.columns(3)
-    c1.metric("Recommended",money_cr(recommended_amount))
-    c2.metric("Sanctioned",money_cr(sanctioned_amount))
-    c3.metric("Actual",money_cr(actual_amount))
-    if "SANCTION_AMOUNT" in df and "ACTUAL_AMOUNT" in df:
-        bdf=df.copy()
-        bdf["SANCTION_AMOUNT"]=to_num(bdf["SANCTION_AMOUNT"]); bdf["ACTUAL_AMOUNT"]=to_num(bdf["ACTUAL_AMOUNT"])
-        bdf["UTILIZATION_PCT"]=bdf.apply(lambda r: (r["ACTUAL_AMOUNT"]/r["SANCTION_AMOUNT"]*100) if r["SANCTION_AMOUNT"]>0 else None,axis=1)
-        st.plotly_chart(px.histogram(bdf.dropna(subset=["UTILIZATION_PCT"]),x="UTILIZATION_PCT",nbins=30,title="Actual amount / sanction amount (%)"),use_container_width=True)
-        st.dataframe(project_table(bdf.sort_values("UTILIZATION_PCT",ascending=False)),use_container_width=True,hide_index=True)
-    st.caption("Utilization is calculated only where both amounts are present and positive. It is not proof of fund release or payment.")
+# ---------------- MP & CONSTITUENCY ----------------
+elif page=="MP & Constituency":
+    section("MP and constituency analysis")
+    if mp_c:
+        mp=filtered.groupby("MP_DISPLAY").agg(Projects=("PROJECT_STAGE_DISPLAY","size"),Recommended=("RECOMMENDED_VALUE","sum"),Sanctioned=("SANCTIONED_VALUE","sum"),Expenditure=("SPENT_VALUE","sum")).reset_index().sort_values("Projects",ascending=False)
+        st.plotly_chart(px.bar(mp.head(20),x="Projects",y="MP_DISPLAY",orientation="h",title="MP-wise project records",color="Projects",color_continuous_scale=[[0,"#D9E3D9"],[1,PALETTE['forest']]]),use_container_width=True)
+        st.dataframe(mp,use_container_width=True,hide_index=True)
+    if con_c:
+        co=filtered.groupby("CONSTITUENCY_DISPLAY").agg(Projects=("PROJECT_STAGE_DISPLAY","size"),Completed=("PROJECT_STAGE_DISPLAY",lambda s:(s=="Completed").sum()),Sanctioned=("PROJECT_STAGE_DISPLAY",lambda s:(s=="Sanctioned").sum()),Recommended=("PROJECT_STAGE_DISPLAY",lambda s:(s=="Recommended").sum())).reset_index().sort_values("Projects",ascending=False)
+        st.plotly_chart(px.bar(co.head(20),x="Projects",y="CONSTITUENCY_DISPLAY",orientation="h",title="Constituency-wise project records",color="Projects",color_continuous_scale=[[0,"#D9E3D9"],[1,PALETTE['forest']]]),use_container_width=True)
+        st.dataframe(co,use_container_width=True,hide_index=True)
+    if not mp_c and not con_c: st.warning("MP_NAME and CONSTITUENCY columns were not found in the uploaded data.")
 
-# ---------------- New 8: chatbot/data assistant ----------------
-elif page == "8. AI Data Assistant":
-    st.title("8. MPLADS Data Assistant")
-    question=st.text_input("Ask about the loaded dataset",placeholder="Example: Which constituency has the most projects?")
+# ---------------- AI INVESTIGATION & DELAYS ----------------
+elif page=="AI Investigation & Delays":
+    section("Explainable AI investigation & delay screening")
+    high=filtered[filtered.RISK_LEVEL=="High"]; med=filtered[filtered.RISK_LEVEL=="Medium"]
+    a,b,c=st.columns(3); a.metric("High-priority cases",len(high)); b.metric("Medium-priority cases",len(med)); c.metric("Isolation Forest", "Enabled" if ml_available else "Not enabled (rules only)")
+    st.info("These are automated screening indicators to prioritise manual review. They are not findings of fraud, corruption or wrongdoing.")
+    st.subheader("Risk distribution")
+    st.plotly_chart(px.histogram(filtered,x="RISK_LEVEL",color="RISK_LEVEL",category_orders={"RISK_LEVEL":["High","Medium","Low","Not assessed"]},color_discrete_map={"High":PALETTE['red'],"Medium":PALETTE['gold'],"Low":PALETTE['emerald']},title="Project risk screening levels"),use_container_width=True)
+    st.subheader("Highest-priority records")
+    risk_cols=[c for c in [idc,desc_c,con_c,mp_c,"PROJECT_STAGE_DISPLAY","RISK_SCORE","RISK_LEVEL","RISK_EVIDENCE"] if c]
+    st.dataframe(filtered.sort_values("RISK_SCORE",ascending=False)[risk_cols].head(250),use_container_width=True,hide_index=True)
+    # Long-pending screen based on recommendation/sanction date and non-completed stage
+    if date_c:
+        dates=pd.to_datetime(filtered[date_c],errors="coerce",dayfirst=True)
+        filtered2=filtered.copy(); filtered2["RECORD_AGE_DAYS"]=(pd.Timestamp.today().normalize()-dates).dt.days
+        pending=filtered2[(filtered2.PROJECT_STAGE_DISPLAY!="Completed") & (filtered2.RECORD_AGE_DAYS>365)]
+        st.subheader("Older-than-one-year non-completed records")
+        st.metric("Records requiring date/status review",len(pending))
+        st.dataframe(pending[[c for c in [idc,desc_c,con_c,mp_c,date_c,"PROJECT_STAGE_DISPLAY","RECORD_AGE_DAYS"] if c]].head(300),use_container_width=True,hide_index=True)
+    st.download_button("Download risk review register",filtered.sort_values("RISK_SCORE",ascending=False).to_csv(index=False).encode(),"mplads_risk_review_register.csv","text/csv")
+
+# ---------------- PROJECT EXPLORER ----------------
+elif page=="Project Explorer":
+    section("Project explorer")
+    q=st.text_input("Search by project ID, description, MP or constituency",key="explorer_q")
+    view=filtered.copy()
+    if q:
+        mask=pd.Series(False,index=view.index)
+        for c in [idc,desc_c,con_c,mp_c]:
+            if c: mask |= view[c].astype(str).str.contains(q,case=False,na=False)
+        view=view[mask]
+    stage_options=["All"]+safe_unique(view.PROJECT_STAGE_DISPLAY)
+    stg=st.selectbox("Lifecycle stage",stage_options,key="explorer_stage")
+    if stg!="All": view=view[view.PROJECT_STAGE_DISPLAY==stg]
+    st.write(f"**{len(view):,} matching records**")
+    st.dataframe(view,use_container_width=True,hide_index=True)
+    st.download_button("Download filtered project register (CSV)",view.to_csv(index=False).encode("utf-8"),"mplads_project_register.csv","text/csv")
+    if idc:
+        ids=view[idc].dropna().astype(str).unique().tolist()
+        if ids:
+            chosen=st.selectbox("Open a project record",ids,key="project_detail_id")
+            row=view[view[idc].astype(str)==chosen].iloc[0]
+            with st.expander("Project detail",expanded=True):
+                for col in view.columns:
+                    val=row[col]
+                    if pd.notna(val): st.write(f"**{col.replace('_',' ').title()}:** {val}")
+
+# ---------------- INFRASTRUCTURE GALLERY ----------------
+elif page=="Infrastructure Gallery":
+    section("Infrastructure development gallery")
+    photos=[
+      ("Road construction & highways","Road building, resurfacing and improved village connectivity","https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=1400"),
+      ("Bridges & public connectivity","Bridge structures and transport links","https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1400"),
+      ("Government & community buildings","Public buildings and community facilities","https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1400"),
+      ("Rural infrastructure works","Construction activity and rural development","https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1400"),
+      ("Urban infrastructure","Civic buildings and urban development","https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1400"),
+      ("Road paving & resurfacing","Asphalt surfacing and road maintenance","https://images.unsplash.com/photo-1519003722824-194d4455a60c?w=1400"),
+      ("Bridge deck construction","Bridge construction and structural works","https://images.unsplash.com/photo-1545459720-aac8509eb02d?w=1400"),
+      ("Schools & public facilities","Community-use buildings and public facilities","https://images.unsplash.com/photo-1590579491624-f98f36d4c763?w=1400"),
+      ("Site development & civic works","Drainage, site preparation and civic improvements","https://images.unsplash.com/photo-1590486803833-1c5dc8baa6c3?w=1400"),
+    ]
+    for i in range(0,len(photos),3):
+        cols=st.columns(3)
+        for col,item in zip(cols,photos[i:i+3]):
+            with col:
+                st.image(item[2],use_container_width=True)
+                st.subheader(item[0]); st.caption(item[1])
+    st.markdown('<div class="info-strip">Gallery photographs are illustrative stock/reference images. They must not be presented as verified images of named MPLADS works. Upload project-specific evidence in the next module.</div>',unsafe_allow_html=True)
+
+# ---------------- PROJECT EVIDENCE & PROGRESS ----------------
+elif page=="Project Evidence & Progress":
+    section("Project evidence, progress and photo comparison")
+    st.write("Attach project-specific photographs and progress information for demonstration or local review. Streamlit Community Cloud does not provide permanent storage for ordinary session uploads.")
+    project_ids=filtered[idc].dropna().astype(str).unique().tolist() if idc else []
+    selected=st.selectbox("Select project",project_ids) if project_ids else "Manual project entry"
+    pcol1,pcol2=st.columns(2)
+    with pcol1:
+        before=st.file_uploader("Before / initial-condition photograph",type=["jpg","jpeg","png"],key="before_photo")
+    with pcol2:
+        after=st.file_uploader("After / current-progress photograph",type=["jpg","jpeg","png"],key="after_photo")
+    if before: st.image(before,caption="Before / initial condition",use_container_width=True)
+    if after: st.image(after,caption="After / current progress",use_container_width=True)
+    st.subheader("Progress update")
+    update_date=st.date_input("Update date")
+    progress_pct=st.slider("Reported physical progress (%)",0,100,0)
+    update_text=st.text_area("Progress note / site observation")
+    if st.button("Prepare progress record",type="primary"):
+        record=pd.DataFrame([{"PROJECT_ID":selected,"UPDATE_DATE":str(update_date),"REPORTED_PROGRESS_PERCENT":progress_pct,"PROGRESS_NOTE":update_text}])
+        st.success("Progress record prepared for download. This does not save permanently to the government source dataset.")
+        st.download_button("Download progress record CSV",record.to_csv(index=False).encode(),"mplads_progress_update.csv","text/csv")
+    if up_progress is not None:
+        try:
+            plog=clean_frame(pd.read_csv(up_progress,low_memory=False)); st.subheader("Uploaded progress log"); st.dataframe(plog,use_container_width=True)
+        except Exception as e: st.error(f"Progress log could not be read: {e}")
+    st.caption("GPS verification is not available in your current CSV exports: no verified latitude/longitude fields were found. Do not infer project coordinates from district or constituency names.")
+
+# ---------------- REPORTS CENTRE ----------------
+elif page=="Reports Centre":
+    section("Reports centre")
+    st.write("Generate downloadable working registers and summary reports from the currently filtered dataset.")
+    summaries=pd.DataFrame([
+      {"Indicator":"Unique project records","Value":total},
+      {"Indicator":"Recommended projects","Value":n_rec},
+      {"Indicator":"Sanctioned projects","Value":n_san},
+      {"Indicator":"Completed projects","Value":n_com},
+      {"Indicator":"Recommended amount (₹)","Value":rec_total},
+      {"Indicator":"Sanctioned amount (₹)","Value":san_total},
+      {"Indicator":"Recorded expenditure (₹)","Value":spent_total},
+      {"Indicator":"High-risk review flags","Value":int((filtered.RISK_LEVEL=="High").sum())},
+    ])
+    st.dataframe(summaries,use_container_width=True,hide_index=True)
+    st.download_button("Download executive summary CSV",summaries.to_csv(index=False).encode(),"mplads_executive_summary.csv","text/csv")
+    st.download_button("Download full filtered project register",filtered.to_csv(index=False).encode(),"mplads_full_filtered_register.csv","text/csv")
+    st.download_button("Download risk review register",filtered.sort_values("RISK_SCORE",ascending=False).to_csv(index=False).encode(),"mplads_risk_register.csv","text/csv")
+    st.caption("This version provides CSV reports. A signed or officially certified government report is not generated.")
+
+# ---------------- CITIZEN FEEDBACK ----------------
+elif page=="Citizen Feedback":
+    section("Citizen feedback & observations")
+    st.write("Demonstration feedback form. Submissions can be downloaded during this session; no permanent database or public complaint workflow is configured.")
+    with st.form("feedback_form"):
+        project_ref=st.text_input("Project ID / reference (optional)")
+        category=st.selectbox("Feedback category",["Project progress","Quality observation","Accessibility","Public utility","Other"])
+        message=st.text_area("Feedback / observation",height=120)
+        anonymous=st.checkbox("Submit without a name",value=True)
+        submit=st.form_submit_button("Prepare feedback record",type="primary")
+    if submit:
+        fb=pd.DataFrame([{"PROJECT_REFERENCE":project_ref,"CATEGORY":category,"FEEDBACK":message,"ANONYMOUS":anonymous,"SUBMITTED_AT_UTC":pd.Timestamp.utcnow().isoformat()}])
+        st.success("Feedback record prepared. Download it to retain a copy.")
+        st.download_button("Download feedback CSV",fb.to_csv(index=False).encode(),"mplads_citizen_feedback.csv","text/csv")
+
+# ---------------- DATA QUALITY & ASSISTANT ----------------
+elif page=="Data Quality & Assistant":
+    section("Data quality checks")
+    missing=int(df.isna().sum().sum()); dup=int(df.duplicated(subset=[idc]).sum()) if idc else int(df.duplicated().sum())
+    a,b,c,d=st.columns(4); a.metric("Rows",f"{len(df):,}"); b.metric("Columns",f"{len(df.columns):,}"); c.metric("Missing cells",f"{missing:,}"); d.metric("Duplicate project IDs",f"{dup:,}")
+    qc=pd.DataFrame({"Column":df.columns,"Missing values":df.isna().sum().values,"Missing %":(df.isna().mean().values*100).round(1),"Unique values":df.nunique(dropna=True).values}).sort_values("Missing %",ascending=False)
+    st.dataframe(qc,use_container_width=True,hide_index=True)
+    st.subheader("Column availability check")
+    for label,key in [("Project ID","id"),("Project description","desc"),("District","district"),("Constituency","const"),("MP name","mp"),("Recommended amount","recommended"),("Sanction amount","sanctioned"),("Actual expenditure","spent")]:
+        col= find_col(df,ALIASES[key]); st.write(("✅" if col else "⚠️")+f" {label}: {col if col else 'Not found in current exports'}")
+    st.subheader("Dataset assistant (rule-based)")
+    question=st.text_input("Ask about this dataset",placeholder="Example: how many completed projects? or total sanctioned amount")
     if question:
         q=question.lower()
-        if "delay" in q or "risk" in q:
-            st.write(f"Current delay screening flags: **{int(df['DELAY_RISK'].sum()):,}**")
-            st.dataframe(project_table(df[df["DELAY_RISK"]].head(20)),use_container_width=True,hide_index=True)
-        elif "anomal" in q or "fraud" in q:
-            st.write(f"Records flagged for anomaly review: **{int(df['ANOMALY_FLAG'].sum()):,}**. Flags are not proof of fraud.")
-            st.dataframe(project_table(df[df["ANOMALY_FLAG"]].head(20)),use_container_width=True,hide_index=True)
-        elif "complete" in q:
-            st.write(f"Completed records: **{completed_count:,}**")
-        elif "sanction" in q:
-            st.write(f"Sanctioned records: **{sanctioned_count:,}**; total recorded sanction amount: **{money_cr(sanctioned_amount)}**")
-        elif "budget" in q or "amount" in q or "fund" in q:
-            st.write(f"Recommended: {money_cr(recommended_amount)} · Sanctioned: {money_cr(sanctioned_amount)} · Actual amount recorded: {money_cr(actual_amount)}")
-        elif "constituency" in q and "CONSTITUENCY" in df:
-            top=df["CONSTITUENCY"].value_counts().head(10).rename_axis("Constituency").reset_index(name="Records")
-            st.dataframe(top,use_container_width=True,hide_index=True)
-        elif "how many" in q or "total" in q or "project" in q:
-            st.write(f"Loaded project records: **{len(df):,}**")
-            st.write("Use Project Explorer to filter by project ID, constituency, stage and review flag.")
-        else:
-            st.info("I can answer dataset questions about project counts, completion, sanctions, budget, constituencies, delay flags and anomaly flags. This demo assistant uses local data rules, not an external generative AI service.")
+        if "complete" in q: answer=f"There are {int((df.PROJECT_STAGE_DISPLAY=='Completed').sum()):,} records classified as completed."
+        elif "sanction" in q and ("amount" in q or "fund" in q or "money" in q): answer=f"The recorded sanctioned amount is {money(df.SANCTIONED_VALUE.sum())}."
+        elif "recommend" in q and ("amount" in q or "fund" in q or "money" in q): answer=f"The recorded recommended amount is {money(df.RECOMMENDED_VALUE.sum())}."
+        elif "expend" in q or "actual amount" in q: answer=f"The recorded actual expenditure is {money(df.SPENT_VALUE.sum())}."
+        elif "district" in q: answer="The current source exports do not include a district column, so district-wise project statistics cannot yet be calculated reliably."
+        elif "risk" in q or "anomal" in q: answer=f"The screening engine marked {(df.RISK_LEVEL=='High').sum()} high-priority and {(df.RISK_LEVEL=='Medium').sum()} medium-priority records for manual review."
+        elif "constituenc" in q: answer=f"There are {df.CONSTITUENCY_DISPLAY.nunique():,} distinct constituency labels in the current merged dataset."
+        else: answer="I can answer questions about completed projects, sanctioned amount, recommended amount, expenditure, district-field availability, risk flags and constituency counts."
+        st.info(answer)
+    st.markdown('<div class="info-strip">Important data limitation: the three supplied CSV exports do not include district, latitude or longitude columns. The map can show boundaries, but district-level counts and GPS verification require verified additional fields or a project-to-district mapping file.</div>',unsafe_allow_html=True)
 
-# ---------------- New 9: automated reports ----------------
-elif page == "9. Automated Reports":
-    st.title("9. Automated Project Reports")
-    sel=df.copy()
-    if "CONSTITUENCY" in df:
-        con=st.selectbox("Report constituency",["All"]+sorted(df["CONSTITUENCY"].dropna().astype(str).unique()))
-        if con!="All": sel=sel[sel["CONSTITUENCY"].astype(str)==con]
-    st.write(f"Report scope: **{len(sel):,} records**")
-    cols=[c for c in [id_col,"WORK_DESCRIPTION","CONSTITUENCY","MP_NAME","PROJECT_STAGE","SANCTION_AMOUNT","ACTUAL_AMOUNT","RISK_REASON"] if c in sel]
-    st.download_button("Generate constituency/project CSV report",sel[cols].to_csv(index=False).encode(),"mplads_project_report.csv","text/csv")
-    pdf=make_pdf_report("MPLADS Project Report",[f"Generated: {datetime.now()}",f"Records in scope: {len(sel)}",f"Completed records: {int(getcol(sel,'IS_COMPLETED',False).fillna(False).astype(bool).sum())}"],sel[cols])
-    if pdf: st.download_button("Generate PDF report",pdf.getvalue(),"mplads_project_report.pdf","application/pdf")
-
-# ---------------- New 10: anomaly screening ----------------
-elif page == "10. Fraud & Anomaly Screening":
-    st.title("10. Fraud & Anomaly Screening")
-    st.warning("Automated flags identify records for human review only. They do not establish fraud, corruption or misconduct.")
-    st.metric("Anomaly-screened records",int(df["ANOMALY_FLAG"].sum()))
-    st.dataframe(df[df["ANOMALY_FLAG"]][[c for c in [id_col,"WORK_DESCRIPTION","CONSTITUENCY","SANCTION_AMOUNT","ANOMALY_REASON"] if c in df]],use_container_width=True,hide_index=True)
-    st.download_button("Export anomaly review queue",df[df["ANOMALY_FLAG"]].to_csv(index=False).encode(),"mplads_anomaly_review.csv","text/csv")
-
-# ---------------- New 11: citizen feedback ----------------
-elif page == "11. Citizen Feedback":
-    st.title("11. Citizen Feedback & Complaints")
-    st.caption("Demonstration feedback form. For public deployment, add authentication, privacy notice, spam protection and secure hosting.")
-    with st.form("feedback_form"):
-        pid=st.text_input("Project ID / recommendation ID")
-        constituency=st.text_input("Constituency")
-        category=st.selectbox("Issue category",["Incomplete work","Quality concern","Project not found","Safety concern","Other"])
-        desc=st.text_area("Describe the issue",max_chars=2000)
-        contact=st.text_input("Contact (optional)")
-        submitted=st.form_submit_button("Submit feedback")
-    if submitted:
-        if not pid.strip() or not desc.strip(): st.error("Project ID and issue description are required.")
-        else:
-            with sqlite3.connect(DB_PATH) as con:
-                con.execute("INSERT INTO feedback(created_at,project_id,constituency,category,description,contact) VALUES(?,?,?,?,?,?)",
-                            (datetime.now().isoformat(timespec="seconds"),pid,constituency,category,desc,contact))
-            st.success("Feedback recorded in the local application database.")
-    with sqlite3.connect(DB_PATH) as con: fb=pd.read_sql_query("SELECT id,created_at,project_id,constituency,category,description,status FROM feedback ORDER BY id DESC",con)
-    st.subheader("Submitted feedback")
-    st.dataframe(fb,use_container_width=True,hide_index=True)
-    if not fb.empty:
-        chosen=st.selectbox("Update complaint status",fb["id"].tolist())
-        new_status=st.selectbox("New status",["Submitted","Under Review","Resolved","Closed"])
-        if st.button("Update status"):
-            with sqlite3.connect(DB_PATH) as con: con.execute("UPDATE feedback SET status=? WHERE id=?",(new_status,int(chosen)))
-            st.success("Status updated. Refresh the page to view the change.")
-
-# ---------------- New 12: alerts ----------------
-elif page == "12. Smart Alerts":
-    st.title("12. Smart Alerts & Notifications")
-    st.caption("Create review alerts from transparent screening results. External email/SMS delivery is not configured in this demo.")
-    candidates=df[df["DELAY_RISK"]|df["ANOMALY_FLAG"]]
-    st.metric("Potential alert candidates",len(candidates))
-    if st.button("Create alerts for current review queue",type="primary"):
-        for _,r in candidates.head(500).iterrows():
-            reasons="; ".join([str(r.get("RISK_REASON","")).strip(),str(r.get("ANOMALY_REASON","")).strip()]).strip("; ")
-            save_alert(r[id_col],"Automated review","Medium",reasons or "Requires manual review")
-        st.success(f"Created alerts for up to {min(len(candidates),500)} records.")
-    with sqlite3.connect(DB_PATH) as con:
-        alerts=pd.read_sql_query("SELECT * FROM alerts ORDER BY id DESC LIMIT 500",con)
-    st.dataframe(alerts,use_container_width=True,hide_index=True)
-    if not alerts.empty:
-        alert_id=st.selectbox("Acknowledge alert ID",alerts["id"].tolist())
-        if st.button("Acknowledge selected alert"):
-            with sqlite3.connect(DB_PATH) as con: con.execute("UPDATE alerts SET acknowledged=1 WHERE id=?",(int(alert_id),))
-            st.success("Alert acknowledged. Refresh to update the table.")
-
-# ---------------- New 13: Explainable AI risk engine ----------------
-elif page == "13. Explainable AI Risk Engine":
-    st.title("13. Explainable AI Risk Engine")
-    st.caption("Unsupervised Isolation Forest + transparent cost, duplicate, utilization and delay indicators. A risk score prioritises human review; it is not a finding of fraud.")
-    ml_on = bool(df.attrs.get("ml_model_used", False))
-    if ml_on:
-        st.success("Isolation Forest model executed on the currently loaded dataset.")
-    else:
-        st.warning("Isolation Forest could not run in this environment or the dataset lacked sufficient numeric variation. Transparent evidence checks remain active.")
-    high = int((df["RISK_LEVEL"] == "High").sum())
-    medium = int((df["RISK_LEVEL"] == "Medium").sum())
-    low = int((df["RISK_LEVEL"] == "Low").sum())
-    c1,c2,c3,c4 = st.columns(4)
-    c1.metric("High risk", f"{high:,}")
-    c2.metric("Medium risk", f"{medium:,}")
-    c3.metric("Low risk", f"{low:,}")
-    c4.metric("ML flagged", f"{int(df['ML_ANOMALY_FLAG'].sum()):,}")
-    st.plotly_chart(px.histogram(df, x="RISK_SCORE", color="RISK_LEVEL", nbins=20, title="Explainable risk score distribution"), use_container_width=True)
-    risk_filter = st.selectbox("Risk level", ["All", "High", "Medium", "Low"])
-    view = df if risk_filter == "All" else df[df["RISK_LEVEL"] == risk_filter]
-    show_cols = [c for c in [id_col, "WORK_DESCRIPTION", "CONSTITUENCY", "PROJECT_STAGE", "RISK_SCORE", "RISK_LEVEL", "RISK_EVIDENCE", "ML_ANOMALY_SCORE"] if c in view]
-    st.dataframe(view[show_cols].sort_values("RISK_SCORE", ascending=False), use_container_width=True, hide_index=True)
-    st.download_button("Download risk-ranked project review CSV", view.sort_values("RISK_SCORE", ascending=False).to_csv(index=False).encode("utf-8"), "mplads_risk_ranked_review.csv", "text/csv")
-
-
-st.sidebar.divider()
-st.sidebar.caption("MPLADS AI Monitor · Demonstration build")
-st.sidebar.caption("Verify all flags with official records and field inspection.")
+# Footer
+st.markdown("---")
+st.markdown(f'<div style="text-align:center;color:{PALETTE["muted"]};font-size:11px">Karnataka MPLADS Infrastructure Development & Monitoring Portal · Academic project prototype · Data and photos subject to verification</div>',unsafe_allow_html=True)
