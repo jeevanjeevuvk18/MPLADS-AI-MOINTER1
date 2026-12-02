@@ -204,26 +204,25 @@ if search:
     filtered=filtered[mask]
 
 # Official-style Karnataka identity header (prototype, not a government website)
-identity_left, identity_mid, identity_right = st.columns([1, 6, 1])
+identity_left, identity_mid, identity_right = st.columns([1.15, 6, 1.15], vertical_alignment="center")
 with identity_left:
     try:
-        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Karnataka.svg", width=92)
+        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Karnataka.svg", width=82)
     except Exception:
         st.markdown("### ಕರ್ನಾಟಕ")
 with identity_mid:
     st.markdown("""
-    <div style="text-align:center;padding:4px 0 8px">
-      <div style="font-size:12px;letter-spacing:2px;font-weight:800;color:#A83232">ಸರ್ಕಾರ ಕರ್ನಾಟಕ · GOVERNMENT OF KARNATAKA</div>
-      <div style="font-family:'Playfair Display',serif;font-size:clamp(22px,3vw,34px);font-weight:800;color:#092F26">PUBLIC WORKS DEPARTMENT</div>
-      <div style="font-size:12px;letter-spacing:1.4px;color:#68766E;font-weight:700">MPLADS PROJECT MONITORING & INFRASTRUCTURE INTELLIGENCE</div>
+    <div style="text-align:center;padding:10px 0 10px">
+      <div style="font-size:clamp(13px,1.5vw,17px);letter-spacing:2.2px;font-weight:900;color:#A83232;margin-bottom:5px">GOVERNMENT OF KARNATAKA</div>
+      <div style="font-family:'Playfair Display',Georgia,serif;font-size:clamp(23px,3vw,35px);font-weight:800;color:#092F26;line-height:1.12">PUBLIC WORKS DEPARTMENT</div>
+      <div style="font-size:11px;letter-spacing:1.25px;color:#68766E;font-weight:800;margin-top:7px">MPLADS PROJECT MONITORING & INFRASTRUCTURE INTELLIGENCE</div>
     </div>
     """, unsafe_allow_html=True)
 with identity_right:
-    # Small Karnataka silhouette recreated from the user's reference image.
-    # The map is embedded in this file, so no separate image upload is required.
+    # Small yellow-and-red Karnataka silhouette, embedded directly in app.py.
     map_bytes = base64.b64decode(KARNATAKA_MAP_B64)
-    st.image(io.BytesIO(map_bytes), width=76)
-    st.caption("ಕರ್ನಾಟಕ")
+    st.image(io.BytesIO(map_bytes), width=70)
+    st.caption("KARNATAKA")
 
 st.markdown('''<div class="gov-top"><div class="kicker">Karnataka • Public Works • Infrastructure monitoring</div><h1>Karnataka MPLADS Infrastructure Development & Monitoring Portal</h1><p>Project lifecycle · District intelligence · Financial monitoring · Explainable risk screening</p></div>''',unsafe_allow_html=True)
 st.caption(f"Displaying {len(filtered):,} of {len(df):,} deduplicated project records · Source files: {sum(not x.empty for x in [rec,san,com])}/3")
@@ -248,11 +247,21 @@ if page=="Executive Overview":
     section("State leadership & department")
     leader1, leader2 = st.columns(2, gap="large")
     with leader1:
-        st.image("https://bbmpeaasthi.karnataka.gov.in/Assets/CM.jpeg", use_container_width=True)
+        st.markdown("""
+        <div style="width:100%;height:330px;overflow:hidden;border-radius:14px;border:1px solid #D7C79D;background:#F4F0E7">
+          <img src="https://bbmpeaasthi.karnataka.gov.in/Assets/CM.jpeg" alt="Chief Minister portrait"
+          style="width:100%;height:100%;object-fit:cover;object-position:top center;display:block">
+        </div>
+        """, unsafe_allow_html=True)
         st.markdown("**Shri D. K. Shivakumar**")
         st.caption("Hon’ble Chief Minister of Karnataka")
     with leader2:
-        st.image("https://www.donate.maheshfoundation.co/images/Satish%20Jarkiholi.png", use_container_width=True)
+        st.markdown("""
+        <div style="width:100%;height:330px;overflow:hidden;border-radius:14px;border:1px solid #D7C79D;background:#F4F0E7">
+          <img src="https://www.donate.maheshfoundation.co/images/Satish%20Jarkiholi.png" alt="PWD Minister portrait"
+          style="width:100%;height:100%;object-fit:cover;object-position:top center;display:block">
+        </div>
+        """, unsafe_allow_html=True)
         st.markdown("**Shri Satish L. Jarkiholi**")
         st.caption("Hon’ble Minister for Public Works Department (PWD), Karnataka")
     st.markdown('<div class="info-strip">Leadership portraits are reference images from publicly accessible sources. This is an independent academic/demo monitoring prototype, not an official Government of Karnataka or KPWD website. MPLADS is a Government of India scheme; PWD may be an implementing agency for eligible works.</div>', unsafe_allow_html=True)
@@ -280,9 +289,9 @@ if page=="Executive Overview":
         ("Rural development works", "Construction activity and rural infrastructure", "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1200"),
         ("Urban infrastructure", "Public spaces and civic infrastructure improvements", "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1200"),
         ("Road paving & resurfacing", "Road surfacing, asphalt and maintenance works", "https://images.unsplash.com/photo-1519003722824-194d4455a60c?w=1200"),
-        ("Bridge deck construction", "Structural works for bridges and crossings", "https://images.unsplash.com/photo-1545459720-aac8509eb02d?w=1200"),
+        ("Bridge deck construction", "Bridge girders, concrete piers and structural works", "https://jayroopinfra.com/modern-bridge-construction-background.jpg"),
         ("School & public facilities", "Community facilities and public-use buildings", "https://images.unsplash.com/photo-1590579491624-f98f36d4c763?w=1200"),
-        ("Site development & civic works", "Construction sites, drainage and civic improvements", "https://images.unsplash.com/photo-1590486803833-1c5dc8baa6c3?w=1200"),
+        ("Site development & civic works", "Roadside drainage and civic infrastructure works", "https://media.newindianexpress.com/newindianexpress/2024-10-19/l4b1amde/1_1_drain2_1910cbe_3.jpg?auto=format%2Ccompress&enlarge=true&fit=max&h=675&w=1200"),
     ]
     photo_cols = st.columns(3)
     for idx, (photo_title, photo_desc, photo_url) in enumerate(infrastructure_photos):
@@ -441,9 +450,9 @@ elif page=="Infrastructure Gallery":
       ("Rural infrastructure works","Construction activity and rural development","https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1400"),
       ("Urban infrastructure","Civic buildings and urban development","https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1400"),
       ("Road paving & resurfacing","Asphalt surfacing and road maintenance","https://images.unsplash.com/photo-1519003722824-194d4455a60c?w=1400"),
-      ("Bridge deck construction","Bridge construction and structural works","https://images.unsplash.com/photo-1545459720-aac8509eb02d?w=1400"),
+      ("Bridge deck construction","Bridge construction and structural works","https://jayroopinfra.com/modern-bridge-construction-background.jpg"),
       ("Schools & public facilities","Community-use buildings and public facilities","https://images.unsplash.com/photo-1590579491624-f98f36d4c763?w=1400"),
-      ("Site development & civic works","Drainage, site preparation and civic improvements","https://images.unsplash.com/photo-1590486803833-1c5dc8baa6c3?w=1400"),
+      ("Site development & civic works","Drainage and civic infrastructure construction","https://media.newindianexpress.com/newindianexpress/2024-10-19/l4b1amde/1_1_drain2_1910cbe_3.jpg?auto=format%2Ccompress&enlarge=true&fit=max&h=675&w=1200"),
     ]
     for i in range(0,len(photos),3):
         cols=st.columns(3)
