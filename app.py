@@ -25,7 +25,8 @@ st.markdown(f"""
 .gov-top h1 {{ color:#fff; font-family:'Playfair Display',serif; font-size:clamp(23px,3vw,34px); margin:0; }}
 .gov-top p {{ color:#E8E5D8; margin:4px 0 0; font-size:13px; }}
 .kicker {{ color:#E4C77F; text-transform:uppercase; letter-spacing:2px; font-weight:800; font-size:10px; margin-bottom:5px; }}
-.hero {{ min-height:290px; border-radius:18px; padding:34px; margin:18px 0 20px; display:flex; flex-direction:column; justify-content:center; color:white; background:linear-gradient(90deg,rgba(5,37,27,.92),rgba(5,37,27,.3)),url('https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1800') center/cover; box-shadow:0 10px 25px #092f2620; }}
+.hero {{ min-height:190px; border-radius:0 0 18px 18px; padding:26px 30px; margin:0 0 20px; display:flex; flex-direction:column; justify-content:center; color:white; background:linear-gradient(110deg,#092F26,#164E3D); border:1px solid #D2AE62; border-top:0; box-shadow:0 10px 25px #092f2620; }}
+.vidhana-photo img {{ border-radius:18px 18px 0 0; border:1px solid #D2AE62; display:block; }}
 .hero h2 {{ color:#fff; font-family:'Playfair Display',serif; font-size:clamp(27px,4vw,42px); max-width:760px; margin:0 0 8px; }}
 .hero p {{ color:#F4F1E8; max-width:720px; font-size:15px; }}
 .hero-pill {{ display:inline-block; width:max-content; background:{PALETTE['gold']}; color:{PALETTE['forest']}; padding:6px 12px; border-radius:99px; font-weight:800; font-size:10px; letter-spacing:1.2px; margin-bottom:12px; }}
@@ -216,7 +217,11 @@ util=spent_total/san_total*100 if san_total>0 else None
 
 # ---------------- EXECUTIVE OVERVIEW ----------------
 if page=="Executive Overview":
-    st.markdown('''<div class="hero"><span class="hero-pill">KARNATAKA DEVELOPMENT MONITOR</span><h2>Building better infrastructure for every community</h2><p>A unified view of MPLADS project recommendations, sanctions, completion, financial progress and review priorities across Karnataka.</p></div>''',unsafe_allow_html=True)
+    # Prominent real photograph of Vidhana Soudha, Bengaluru.
+    vidhana_url = "https://upload.wikimedia.org/wikipedia/commons/thumb/0/01/Vidhana_Soudha%2C_Bengaluru.jpg/1280px-Vidhana_Soudha%2C_Bengaluru.jpg"
+    st.image(vidhana_url, use_container_width=True, caption="Vidhana Soudha, Bengaluru — seat of the Karnataka Legislature")
+    st.markdown('''<div class="hero"><span class="hero-pill">GOVERNMENT OF KARNATAKA · MPLADS MONITOR</span><h2>Karnataka’s development, progress and public infrastructure</h2><p>Track project recommendations, sanctions, completion and financial progress across Karnataka through one development monitoring dashboard.</p><small style="color:#f1dfb4;font-weight:600">Vidhana Soudha, Bengaluru · State Legislature of Karnataka</small></div>''',unsafe_allow_html=True)
+    st.caption("Vidhana Soudha photograph by Quantumtunneling / Wikimedia Commons · CC BY-SA 4.0.")
     section("Executive snapshot")
     a,b,c,d=st.columns(4); a.metric("Unique project records",f"{total:,}"); b.metric("Recommended",f"{n_rec:,}"); c.metric("Sanctioned",f"{n_san:,}"); d.metric("Completed",f"{n_com:,}")
     e,f,g,h=st.columns(4); e.metric("Recommended value",money(rec_total)); f.metric("Sanctioned value",money(san_total)); g.metric("Recorded expenditure",money(spent_total)); h.metric("Recorded utilisation",f"{util:.1f}%" if util is not None else "Not available")
@@ -232,14 +237,29 @@ if page=="Executive Overview":
         fig=px.bar(top,x="Projects",y="Constituency",orientation="h",color="Projects",color_continuous_scale=[[0,"#C8D8CE"],[1,PALETTE['forest']]])
         fig.update_layout(title="Top constituencies by project records",yaxis={"categoryorder":"total ascending"},paper_bgcolor=PALETTE['paper'],plot_bgcolor=PALETTE['paper'])
         st.plotly_chart(fig,use_container_width=True)
-    section("Karnataka identity & infrastructure showcase")
-    c1,c2=st.columns([1,1.6])
-    with c1:
-        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Karnataka.svg",width=130,caption="Karnataka state emblem")
-        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Political_map_of_Indian_state_of_Karnataka.png",use_container_width=True,caption="Karnataka district reference map (illustrative asset; map boundaries loaded separately)")
-    with c2:
-        st.image("https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1400",use_container_width=True,caption="Illustrative public infrastructure photograph")
-        st.markdown('<div class="info-strip">Illustrative photos are not verified evidence of specific MPLADS-funded projects. Use the Project Evidence module to upload actual project photographs.</div>',unsafe_allow_html=True)
+    section("Karnataka state identity")
+    identity_left, identity_right = st.columns([1, 2])
+    with identity_left:
+        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Seal_of_Karnataka.svg", width=125, caption="Karnataka state emblem")
+    with identity_right:
+        st.image("https://commons.wikimedia.org/wiki/Special:FilePath/Political_map_of_Indian_state_of_Karnataka.png", use_container_width=True, caption="Karnataka state and district reference map")
+
+    section("Infrastructure across Karnataka")
+    st.caption("Illustrative infrastructure photographs for the dashboard design. They are not evidence of specific MPLADS-funded works.")
+    infrastructure_photos = [
+        ("Road construction & connectivity", "Road development and improved village-to-town access", "https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=1200"),
+        ("Bridges & transport links", "Bridge structures and public connectivity", "https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1200"),
+        ("Public buildings", "Government and community infrastructure", "https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1200"),
+        ("Rural development works", "Construction activity and rural infrastructure", "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1200"),
+        ("Urban infrastructure", "Public spaces and civic infrastructure improvements", "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1200"),
+    ]
+    photo_cols = st.columns(2)
+    for idx, (photo_title, photo_desc, photo_url) in enumerate(infrastructure_photos):
+        with photo_cols[idx % 2]:
+            st.image(photo_url, use_container_width=True)
+            st.markdown(f"**{photo_title}**")
+            st.caption(photo_desc)
+    st.markdown('<div class="info-strip">These are illustrative reference images, not verified photographs of named MPLADS projects. Upload actual site photographs in Project Evidence & Progress.</div>', unsafe_allow_html=True)
     section("AI review snapshot")
     r1,r2,r3=st.columns(3); r1.metric("High-priority review flags",int((filtered.RISK_LEVEL=="High").sum())); r2.metric("Medium-priority flags",int((filtered.RISK_LEVEL=="Medium").sum())); r3.metric("ML model", "Isolation Forest active" if ml_available else "Rule-based checks")
     st.caption("Risk scores are prioritisation signals only; they do not prove fraud, misconduct or poor implementation.")
@@ -384,10 +404,11 @@ elif page=="Project Explorer":
 elif page=="Infrastructure Gallery":
     section("Infrastructure development gallery")
     photos=[
-      ("Roads & highways","Road surfacing and connectivity works","https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=1400"),
-      ("Bridges & public connectivity","Bridge construction and transport links","https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1400"),
+      ("Road construction & highways","Road building, resurfacing and improved village connectivity","https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=1400"),
+      ("Bridges & public connectivity","Bridge structures and transport links","https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1400"),
       ("Government & community buildings","Public buildings and community facilities","https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1400"),
-      ("Rural development","Construction activity and rural infrastructure","https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1400"),
+      ("Rural infrastructure works","Construction activity and rural development","https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1400"),
+      ("Urban infrastructure","Civic buildings and urban development","https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1400"),
     ]
     for i in range(0,len(photos),2):
         c1,c2=st.columns(2)
