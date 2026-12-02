@@ -1,14 +1,14 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import json
 import re
 from pathlib import Path
 
-# ==========================================================
+# =========================================================
 # PAGE CONFIGURATION
-# ==========================================================
-
+# =========================================================
 st.set_page_config(
     page_title="Karnataka MPLADS Infrastructure Portal",
     page_icon="🏛️",
@@ -16,471 +16,397 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# ==========================================================
-# ASSET PATHS AND IMAGE SOURCES
-# ==========================================================
-
-ASSETS = Path("assets")
-ASSETS.mkdir(exist_ok=True)
-
-VIDHANA_IMAGE = (
-    "https://commons.wikimedia.org/wiki/Special:FilePath/"
-    "Vidhan_saudha.jpg"
-)
-
-EMBLEM_IMAGE = (
+# =========================================================
+# IMAGE SOURCES
+# Illustrative photos - replace with actual project photos
+# when available.
+# =========================================================
+EMBLEM = (
     "https://commons.wikimedia.org/wiki/Special:FilePath/"
     "Seal_of_Karnataka.svg"
 )
 
-# ==========================================================
-# GOVERNMENT WEBSITE STYLE
-# ==========================================================
+KARNATAKA_MAP = (
+    "https://commons.wikimedia.org/wiki/Special:FilePath/"
+    "Political_map_of_Indian_state_of_Karnataka.png"
+)
 
+VIDHANA = (
+    "https://commons.wikimedia.org/wiki/Special:FilePath/"
+    "Vidhana_Soudha_in_Bengaluru.jpg"
+)
+
+GALLERY = [
+    {
+        "title": "Roads and Highway Development",
+        "description": "Road construction and connectivity infrastructure",
+        "image": "https://images.unsplash.com/photo-1541888946425-d81bb19240f5?w=1200"
+    },
+    {
+        "title": "Bridges and Public Infrastructure",
+        "description": "Bridge construction and public connectivity",
+        "image": "https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1200"
+    },
+    {
+        "title": "Government Buildings",
+        "description": "Public buildings and community facilities",
+        "image": "https://images.unsplash.com/photo-1487958449943-2429e8be8625?w=1200"
+    },
+    {
+        "title": "Rural Development",
+        "description": "Rural roads and community infrastructure",
+        "image": "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1200"
+    },
+]
+
+# =========================================================
+# GOVERNMENT-INSPIRED DESIGN
+# =========================================================
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 
 html, body, [class*="css"] {
-    font-family: Inter, sans-serif;
+    font-family: 'DM Sans', sans-serif;
 }
 
 .stApp {
-    background: #f5f7f3;
+    background: #f4f7f2;
 }
 
-[data-testid="stSidebar"] {
-    background: #123d2b;
+.block-container {
+    padding-top: 1.2rem;
+    padding-bottom: 3rem;
+    max-width: 1500px;
 }
 
-[data-testid="stSidebar"] * {
-    color: white !important;
-}
-
-.gov-top {
-    background: #174b32;
-    color: white;
-    padding: 9px 20px;
-    font-size: 12px;
-    text-align: center;
-    letter-spacing: .4px;
+header[data-testid="stHeader"] {
+    background: transparent;
 }
 
 .gov-header {
-    background: white;
-    padding: 17px 22px;
-    border-bottom: 4px solid #d9a928;
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    border-radius: 0 0 8px 8px;
+    background: linear-gradient(110deg, #063b2b, #087443);
+    color: white;
+    padding: 22px 25px;
+    border-radius: 16px;
+    border-bottom: 5px solid #d5ad48;
+    box-shadow: 0 7px 22px rgba(0,0,0,.13);
+    margin-bottom: 18px;
 }
 
-.gov-title {
-    color: #174b32;
-    font-size: 23px;
+.gov-header h1 {
+    color: white;
+    font-size: 27px;
+    margin: 0;
     font-weight: 800;
 }
 
-.gov-subtitle {
-    color: #68766d;
-    font-size: 13px;
+.gov-header p {
+    color: #e6f3e9;
+    margin: 5px 0 0 0;
+    font-size: 14px;
+}
+
+.eyebrow {
+    color: #f4d77f;
+    font-size: 11px;
+    letter-spacing: 2px;
+    font-weight: 700;
+    text-transform: uppercase;
 }
 
 .hero {
-    min-height: 340px;
-    border-radius: 12px;
+    min-height: 300px;
+    border-radius: 18px;
     background:
-      linear-gradient(90deg,
-      rgba(8, 43, 28, .88),
-      rgba(8, 43, 28, .32)),
-      url("https://commons.wikimedia.org/wiki/Special:FilePath/Vidhan_saudha.jpg");
+      linear-gradient(90deg, rgba(0,35,24,.88), rgba(0,35,24,.35)),
+      url("https://commons.wikimedia.org/wiki/Special:FilePath/Vidhana_Soudha_in_Bengaluru.jpg");
     background-size: cover;
-    background-position: center;
+    background-position: center 45%;
     display: flex;
     flex-direction: column;
     justify-content: center;
     padding: 35px;
     color: white;
-    margin-top: 18px;
-    margin-bottom: 20px;
+    margin: 18px 0 24px 0;
+    box-shadow: 0 8px 24px rgba(0,0,0,.13);
 }
 
 .hero h1 {
     color: white;
     font-size: 34px;
-    font-weight: 800;
+    max-width: 700px;
+    line-height: 1.2;
+    margin-bottom: 12px;
 }
 
 .hero p {
-    color: white;
-    font-size: 16px;
+    color: #f1f6ef;
     max-width: 650px;
+    font-size: 16px;
 }
 
-.hero-label {
-    background: #e0b52c;
-    color: #173c28;
-    padding: 6px 12px;
-    border-radius: 4px;
+.hero-tag {
+    background: #d5ad48;
+    color: #183b2c;
+    width: fit-content;
+    padding: 7px 13px;
+    border-radius: 30px;
     font-size: 11px;
     font-weight: 800;
-    width: fit-content;
+    letter-spacing: 1px;
     margin-bottom: 12px;
 }
 
-.section-title {
-    color: #174b32;
-    font-size: 21px;
+.section-heading {
+    color: #104a32;
+    font-size: 22px;
     font-weight: 800;
-    margin-top: 24px;
-    margin-bottom: 12px;
-    border-left: 5px solid #d6a629;
+    border-left: 5px solid #d5ad48;
     padding-left: 12px;
+    margin: 26px 0 15px 0;
 }
 
-.kpi {
+.metric-card {
     background: white;
-    padding: 18px;
-    border-radius: 9px;
-    border: 1px solid #dce6dc;
-    border-top: 4px solid #27734a;
-    min-height: 112px;
-    box-shadow: 0 2px 7px rgba(0,0,0,.04);
+    border: 1px solid #e3eae3;
+    border-radius: 14px;
+    padding: 17px;
+    min-height: 115px;
+    box-shadow: 0 3px 12px rgba(0,0,0,.045);
 }
 
-.kpi-label {
+.metric-label {
     color: #65766a;
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
 }
 
-.kpi-value {
-    color: #174b32;
-    font-size: 26px;
+.metric-value {
+    color: #075b38;
+    font-size: 27px;
     font-weight: 800;
-    margin-top: 8px;
+    margin-top: 7px;
 }
 
-.gallery-card {
+.metric-note {
+    color: #859188;
+    font-size: 11px;
+}
+
+.photo-card {
     background: white;
-    border: 1px solid #dce6dc;
-    padding: 12px;
-    border-radius: 10px;
-    height: 100%;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #e5ebe5;
+    box-shadow: 0 4px 15px rgba(0,0,0,.07);
+    margin-bottom: 12px;
 }
 
-.gallery-title {
-    color: #174b32;
-    font-weight: 800;
-    margin-top: 8px;
+.photo-card img {
+    width: 100%;
+    height: 190px;
+    object-fit: cover;
 }
 
-.footer {
-    background: #123d2b;
-    color: white;
-    padding: 24px;
-    text-align: center;
-    border-radius: 8px;
-    margin-top: 25px;
+.photo-info {
+    padding: 14px;
 }
 
-.stButton button {
-    background: #17623d;
-    color: white;
-    border-radius: 5px;
+.photo-info h4 {
+    color: #104a32;
+    font-size: 16px;
+    margin: 0 0 5px 0;
 }
 
-div[data-testid="stMetric"] {
-    background: white;
-    border: 1px solid #dce6dc;
-    padding: 12px;
-    border-radius: 8px;
+.photo-info p {
+    color: #6d786f;
+    font-size: 12px;
+    margin: 0;
+}
+
+.notice {
+    background: #fff9e9;
+    border-left: 4px solid #d5ad48;
+    padding: 12px 15px;
+    border-radius: 7px;
+    color: #574b2c;
+    font-size: 12px;
+}
+
+footer {
+    visibility: hidden;
+}
+
+[data-testid="stSidebar"] {
+    background: #edf4ee;
+}
+
+[data-testid="stSidebar"] h1,
+[data-testid="stSidebar"] h2 {
+    color: #075b38;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ==========================================================
-# HELPERS
-# ==========================================================
+# =========================================================
+# HELPER FUNCTIONS
+# =========================================================
+def clean_name(name):
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
 
-def norm(value):
-    return re.sub(
-        r"[^a-z0-9]",
-        "",
-        str(value).lower()
-    )
+def find_column(df, possible_names):
+    if df is None or df.empty:
+        return None
 
-def find_column(df, candidates):
-    cols = {norm(c): c for c in df.columns}
+    columns = {clean_name(c): c for c in df.columns}
 
-    for candidate in candidates:
-        if norm(candidate) in cols:
-            return cols[norm(candidate)]
+    for name in possible_names:
+        key = clean_name(name)
+        if key in columns:
+            return columns[key]
 
     for col in df.columns:
-        for candidate in candidates:
-            if norm(candidate) in norm(col):
+        key = clean_name(col)
+        for name in possible_names:
+            if clean_name(name) in key or key in clean_name(name):
                 return col
 
     return None
 
-def money(value):
-    return "₹{:,.0f}".format(float(value))
+def read_csv_safely(file):
+    if file is None:
+        return pd.DataFrame()
 
-def prepare_data(df, fallback_status):
-    df = df.copy()
-    df.columns = [str(c).strip() for c in df.columns]
+    try:
+        return pd.read_csv(file)
+    except Exception:
+        try:
+            file.seek(0)
+            return pd.read_csv(file, encoding="latin1")
+        except Exception:
+            return pd.DataFrame()
 
-    district_col = find_column(
-        df, ["district", "district name", "district_name"]
-    )
-    project_col = find_column(
-        df, ["project", "project name", "work name",
-             "name of work", "work description"]
-    )
-    status_col = find_column(
-        df, ["status", "project status", "work status"]
-    )
-    amount_col = find_column(
-        df, ["amount", "project cost", "sanctioned amount",
-             "approved amount", "expenditure", "estimated cost"]
-    )
-    mp_col = find_column(
-        df, ["MP name", "member name", "MP"]
-    )
-    constituency_col = find_column(
-        df, ["constituency", "parliamentary constituency"]
-    )
-    category_col = find_column(
-        df, ["category", "sector", "work category"]
+def money_value(df, column):
+    if column is None or df.empty:
+        return 0
+
+    values = (
+        df[column].astype(str)
+        .str.replace(",", "", regex=False)
+        .str.replace("₹", "", regex=False)
+        .str.replace("Rs.", "", regex=False)
+        .str.replace("INR", "", regex=False)
     )
 
-    df["District"] = (
-        df[district_col].fillna("Unknown").astype(str).str.strip()
-        if district_col else "Unknown"
+    values = pd.to_numeric(
+        values.str.extract(r"(-?\d+\.?\d*)")[0],
+        errors="coerce"
     )
 
-    df["Project"] = (
-        df[project_col].fillna("Unnamed project").astype(str)
-        if project_col else ["Project " + str(i+1) for i in range(len(df))]
-    )
+    return values.sum(skipna=True)
 
-    df["Status"] = (
-        df[status_col].fillna("Unknown").astype(str)
-        if status_col else fallback_status
-    )
+def format_money(value):
+    if value >= 10000000:
+        return f"₹{value / 10000000:.2f} Cr"
+    if value >= 100000:
+        return f"₹{value / 100000:.2f} L"
+    return f"₹{value:,.0f}"
 
-    df["Amount"] = (
-        pd.to_numeric(
-            df[amount_col].astype(str)
-            .str.replace(",", "", regex=False)
-            .str.replace("₹", "", regex=False),
-            errors="coerce"
-        ).fillna(0)
-        if amount_col else 0
-    )
-
-    df["MP"] = (
-        df[mp_col].fillna("Not available").astype(str)
-        if mp_col else "Not available"
-    )
-
-    df["Constituency"] = (
-        df[constituency_col].fillna("Not available").astype(str)
-        if constituency_col else "Not available"
-    )
-
-    df["Category"] = (
-        df[category_col].fillna("Not classified").astype(str)
-        if category_col else "Not classified"
-    )
-
-    return df
-
-def group_status(value):
-    s = str(value).lower()
-
-    if any(x in s for x in ["complete", "finished"]):
-        return "Completed"
-    if any(x in s for x in ["progress", "ongoing"]):
-        return "Ongoing"
-    if any(x in s for x in ["pending", "not started", "awaiting"]):
-        return "Pending"
-    if any(x in s for x in ["cancel", "rejected"]):
-        return "Cancelled"
-
-    return str(value).title()
-
-def kpi(label, value):
+def metric(label, value, note="Based on uploaded data"):
     st.markdown(f"""
-    <div class="kpi">
-      <div class="kpi-label">{label}</div>
-      <div class="kpi-value">{value}</div>
+    <div class="metric-card">
+      <div class="metric-label">{label}</div>
+      <div class="metric-value">{value}</div>
+      <div class="metric-note">{note}</div>
     </div>
     """, unsafe_allow_html=True)
 
-# ==========================================================
+def section(title):
+    st.markdown(
+        f'<div class="section-heading">{title}</div>',
+        unsafe_allow_html=True
+    )
+
+def get_status(df):
+    col = find_column(
+        df,
+        ["status", "project status", "work status", "completion status"]
+    )
+    if col is None:
+        return None
+    return col
+
+def prepare_status(df):
+    if df.empty:
+        return pd.DataFrame()
+
+    status_col = get_status(df)
+    if status_col is None:
+        return pd.DataFrame()
+
+    result = df.copy()
+    result["_status"] = (
+        result[status_col].astype(str).str.strip().str.title()
+    )
+    return result
+
+# =========================================================
+# LOAD EXISTING DATA FILES
+# =========================================================
+BASE_DIR = Path(__file__).parent
+
+def load_local_csv(filename):
+    path = BASE_DIR / filename
+    if path.exists():
+        try:
+            return pd.read_csv(path)
+        except Exception:
+            return pd.DataFrame()
+    return pd.DataFrame()
+
+local_recommended = load_local_csv("mplads_recommended.csv")
+local_sanctioned = load_local_csv("mplads_sanctioned.csv")
+local_completed = load_local_csv("mplads_completed.csv")
+
+# =========================================================
 # SIDEBAR
-# ==========================================================
+# =========================================================
+st.sidebar.image(EMBLEM, width=105)
+st.sidebar.markdown("## Karnataka MPLADS")
+st.sidebar.caption("Infrastructure Development & Monitoring")
 
-st.sidebar.markdown("## 🏛️ KARNATAKA MPLADS")
-st.sidebar.caption("Infrastructure Project Monitoring")
-st.sidebar.divider()
-
-st.sidebar.markdown("### Upload project data")
+st.sidebar.markdown("---")
+st.sidebar.markdown("### Upload / Update Data")
 
 recommended_upload = st.sidebar.file_uploader(
-    "Recommended projects CSV",
-    type=["csv"]
+    "Recommended Projects CSV",
+    type=["csv"],
+    key="recommended"
 )
 
 sanctioned_upload = st.sidebar.file_uploader(
-    "Sanctioned projects CSV",
-    type=["csv"]
+    "Sanctioned Projects CSV",
+    type=["csv"],
+    key="sanctioned"
 )
 
 completed_upload = st.sidebar.file_uploader(
-    "Completed projects CSV",
-    type=["csv"]
+    "Completed Projects CSV",
+    type=["csv"],
+    key="completed"
 )
 
-st.sidebar.divider()
-st.sidebar.markdown("### Website images")
-
-emblem_upload = st.sidebar.file_uploader(
-    "Karnataka emblem image",
-    type=["png", "jpg", "jpeg"]
+geojson_upload = st.sidebar.file_uploader(
+    "Karnataka District GeoJSON (optional)",
+    type=["geojson", "json"],
+    key="geojson"
 )
 
-road_upload = st.sidebar.file_uploader(
-    "Road construction photograph",
-    type=["png", "jpg", "jpeg"]
-)
-
-bridge_upload = st.sidebar.file_uploader(
-    "Bridge construction photograph",
-    type=["png", "jpg", "jpeg"]
-)
-
-building_upload = st.sidebar.file_uploader(
-    "Government building photograph",
-    type=["png", "jpg", "jpeg"]
-)
-
-rural_upload = st.sidebar.file_uploader(
-    "Rural infrastructure photograph",
-    type=["png", "jpg", "jpeg"]
-)
-
-geo_upload = st.sidebar.file_uploader(
-    "Karnataka district GeoJSON",
-    type=["geojson", "json"]
-)
-
-# ==========================================================
-# SAVE UPLOADED GALLERY PHOTOS
-# ==========================================================
-
-gallery_uploads = {
-    "emblem": emblem_upload,
-    "roads": road_upload,
-    "bridges": bridge_upload,
-    "buildings": building_upload,
-    "rural": rural_upload
-}
-
-for name, uploaded in gallery_uploads.items():
-    if uploaded is not None:
-        extension = Path(uploaded.name).suffix.lower()
-        if extension in [".png", ".jpg", ".jpeg"]:
-            (ASSETS / f"{name}{extension}").write_bytes(uploaded.getvalue())
-
-def local_image(name):
-    for ext in [".png", ".jpg", ".jpeg"]:
-        path = ASSETS / f"{name}{ext}"
-        if path.exists():
-            return str(path)
-    return None
-
-# ==========================================================
-# LOAD CSV DATA
-# ==========================================================
-
-sources = [
-    ("Recommended", recommended_upload, "mplads_recommended.csv"),
-    ("Sanctioned", sanctioned_upload, "mplads_sanctioned.csv"),
-    ("Completed", completed_upload, "mplads_completed.csv")
-]
-
-frames = []
-
-for status, uploaded, filename in sources:
-    try:
-        if uploaded is not None:
-            raw = pd.read_csv(uploaded)
-            frames.append(prepare_data(raw, status))
-        elif Path(filename).exists():
-            raw = pd.read_csv(filename)
-            frames.append(prepare_data(raw, status))
-    except Exception as error:
-        st.sidebar.error(f"{filename}: {error}")
-
-if not frames:
-    # Website still opens even before data is uploaded.
-    data = pd.DataFrame(columns=[
-        "District", "Project", "Status", "Amount",
-        "MP", "Constituency", "Category"
-    ])
-else:
-    data = pd.concat(frames, ignore_index=True)
-
-if not data.empty:
-    data["Status Group"] = data["Status"].apply(group_status)
-else:
-    data["Status Group"] = pd.Series(dtype=str)
-
-# ==========================================================
-# GOVERNMENT HEADER
-# ==========================================================
-
-st.markdown("""
-<div class="gov-top">
-    GOVERNMENT OF KARNATAKA • INFRASTRUCTURE PROJECT MONITORING
-</div>
-""", unsafe_allow_html=True)
-
-left, right = st.columns([1, 5])
-
-with left:
-    emblem = local_image("emblem")
-    if emblem:
-        st.image(emblem, width=95)
-    else:
-        st.image(EMBLEM_IMAGE, width=95)
-
-with right:
-    st.markdown("""
-    <div style="padding-top:8px">
-      <div class="gov-title">KARNATAKA MPLADS</div>
-      <div class="gov-subtitle">
-        Infrastructure Development & Project Monitoring Portal
-      </div>
-      <div class="gov-subtitle">
-        ಕರ್ನಾಟಕ ಸರ್ಕಾರ • Karnataka Government
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-st.divider()
-
-# ==========================================================
-# NAVIGATION
-# ==========================================================
-
-page = st.radio(
-    "Main navigation",
+st.sidebar.markdown("---")
+page = st.sidebar.radio(
+    "NAVIGATION",
     [
         "Home",
         "Project Dashboard",
@@ -490,582 +416,580 @@ page = st.radio(
         "MP & Constituency",
         "Project Explorer",
         "Data Quality"
-    ],
-    horizontal=True,
-    label_visibility="collapsed"
+    ]
 )
 
-# ==========================================================
-# HOME PAGE
-# ==========================================================
+st.sidebar.markdown("---")
+st.sidebar.caption(
+    "Academic project prototype | MPLADS monitoring concept"
+)
 
+# =========================================================
+# DATA SELECTION
+# =========================================================
+recommended = (
+    read_csv_safely(recommended_upload)
+    if recommended_upload else local_recommended
+)
+
+sanctioned = (
+    read_csv_safely(sanctioned_upload)
+    if sanctioned_upload else local_sanctioned
+)
+
+completed = (
+    read_csv_safely(completed_upload)
+    if completed_upload else local_completed
+)
+
+frames = [
+    df for df in [recommended, sanctioned, completed]
+    if not df.empty
+]
+
+all_projects = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+# =========================================================
+# HEADER
+# =========================================================
+h1, h2 = st.columns([1, 7])
+
+with h1:
+    st.image(EMBLEM, width=95)
+
+with h2:
+    st.markdown("""
+    <div class="gov-header">
+      <div class="eyebrow">Karnataka • Public Infrastructure</div>
+      <h1>MPLADS Infrastructure Development Portal</h1>
+      <p>Project monitoring • District intelligence • Financial overview</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+# =========================================================
+# HOME
+# =========================================================
 if page == "Home":
 
     st.markdown("""
     <div class="hero">
-      <div class="hero-label">PUBLIC INFRASTRUCTURE MONITORING</div>
-      <h1>Karnataka MPLADS Portal</h1>
+      <div class="hero-tag">KARNATAKA DEVELOPMENT MONITORING</div>
+      <h1>Building Better Infrastructure for a Better Karnataka</h1>
       <p>
-        Monitoring local area development projects, infrastructure
-        works, financial progress and district-level implementation
-        across Karnataka.
+      A unified project dashboard concept for monitoring recommended,
+      sanctioned and completed MPLADS development works across Karnataka.
       </p>
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown(
-        '<div class="section-title">Portal Services</div>',
-        unsafe_allow_html=True
+    section("Infrastructure at a Glance")
+
+    total_projects = len(all_projects)
+
+    status_df = prepare_status(all_projects)
+    if not status_df.empty:
+        completed_count = status_df["_status"].str.contains(
+            "complete", na=False
+        ).sum()
+        pending_count = status_df["_status"].str.contains(
+            "pending|progress|ongoing|not started", na=False
+        ).sum()
+    else:
+        completed_count = len(completed)
+        pending_count = max(total_projects - completed_count, 0)
+
+    amount_col = find_column(
+        all_projects,
+        [
+            "amount", "project cost", "sanctioned amount",
+            "estimated cost", "fund amount", "expenditure"
+        ]
     )
 
-    services = st.columns(4)
+    total_amount = money_value(all_projects, amount_col)
 
-    service_items = [
-        ("🏗️", "Project Monitoring", "Track project implementation"),
-        ("🗺️", "District Reports", "Explore district performance"),
-        ("💰", "Financial Analysis", "Review project expenditure"),
-        ("📋", "Project Reports", "Search and download records")
-    ]
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        metric("Total project records", f"{total_projects:,}")
+    with c2:
+        metric("Completed records", f"{completed_count:,}")
+    with c3:
+        metric("Pending / ongoing", f"{pending_count:,}")
+    with c4:
+        metric("Recorded project value", format_money(total_amount))
 
-    for col, item in zip(services, service_items):
-        with col:
+    section("Karnataka State Overview")
+
+    left, right = st.columns([1, 1])
+
+    with left:
+        st.image(
+            KARNATAKA_MAP,
+            caption="Karnataka state district map — reference image",
+            use_container_width=True
+        )
+
+    with right:
+        st.markdown("### District-focused development")
+        st.write(
+            "Explore project records, district-level distribution, "
+            "financial details and implementation progress."
+        )
+        st.markdown("""
+        - Roads and connectivity
+        - Public buildings and community facilities
+        - Rural infrastructure
+        - Local development works
+        """)
+        st.info(
+            "For interactive district-level mapping, upload the "
+            "Karnataka districts GeoJSON file in the sidebar."
+        )
+
+    section("Infrastructure Development Showcase")
+
+    cols = st.columns(2)
+    for i, item in enumerate(GALLERY):
+        with cols[i % 2]:
             st.markdown(f"""
-            <div class="gallery-card">
-              <h2>{item[0]}</h2>
-              <div class="gallery-title">{item[1]}</div>
-              <p>{item[2]}</p>
+            <div class="photo-card">
+              <img src="{item['image']}" />
+              <div class="photo-info">
+                <h4>{item['title']}</h4>
+                <p>{item['description']}</p>
+              </div>
             </div>
             """, unsafe_allow_html=True)
 
-    st.markdown(
-        '<div class="section-title">Infrastructure Development</div>',
-        unsafe_allow_html=True
-    )
+    st.markdown("""
+    <div class="notice">
+    <b>Photo note:</b> These are illustrative infrastructure photographs.
+    They are not verified photographs of individual MPLADS projects.
+    Upload actual project images to use them as project evidence.
+    </div>
+    """, unsafe_allow_html=True)
 
-    gallery = st.columns(4)
+# =========================================================
+# PROJECT DASHBOARD
+# =========================================================
+elif page == "Project Dashboard":
 
-    home_gallery = [
-        ("roads", "Road Development"),
-        ("bridges", "Bridge Construction"),
-        ("buildings", "Government Buildings"),
-        ("rural", "Rural Infrastructure")
-    ]
+    section("Project Dashboard")
 
-    for col, (name, title) in zip(gallery, home_gallery):
-        with col:
-            image_path = local_image(name)
-
-            if image_path:
-                st.image(image_path, use_container_width=True)
-            else:
-                st.markdown(
-                    f"<div class='gallery-card'><h1>🏗️</h1>"
-                    f"<div class='gallery-title'>{title}</div>"
-                    "<p>Upload a photograph using the sidebar.</p></div>",
-                    unsafe_allow_html=True
-                )
-
-            st.caption(title)
-
-    st.markdown(
-        '<div class="section-title">About This Portal</div>',
-        unsafe_allow_html=True
-    )
-
-    st.write(
-        "This academic prototype provides a unified interface for "
-        "monitoring MPLADS-related project records, district performance, "
-        "financial information and infrastructure implementation."
-    )
-
-    st.info(
-        "The photographs are illustrative unless actual project "
-        "photographs are uploaded. Project statistics are calculated "
-        "from the supplied CSV datasets."
-    )
-
-# ==========================================================
-# FILTERED DATA
-# ==========================================================
-
-else:
-
-    st.markdown(
-        '<div class="section-title">Project Monitoring Workspace</div>',
-        unsafe_allow_html=True
-    )
-
-    if data.empty:
+    if all_projects.empty:
         st.warning(
-            "No CSV data is available. Upload your project datasets "
-            "using the sidebar or add the original CSV files to GitHub."
+            "No project data found. Keep your CSV files in the same "
+            "GitHub folder as app.py or upload them using the sidebar."
         )
-        st.stop()
+    else:
+        status_col = find_column(
+            all_projects,
+            ["status", "project status", "work status"]
+        )
+        district_col = find_column(
+            all_projects,
+            ["district", "district name"]
+        )
+        amount_col = find_column(
+            all_projects,
+            ["amount", "project cost", "sanctioned amount", "estimated cost"]
+        )
 
-    district_list = sorted(data["District"].dropna().unique())
-
-    selected_districts = st.multiselect(
-        "Select districts",
-        district_list,
-        default=district_list
-    )
-
-    filtered = data[data["District"].isin(selected_districts)].copy()
-
-    total = len(filtered)
-    completed = (filtered["Status Group"] == "Completed").sum()
-    ongoing = (filtered["Status Group"] == "Ongoing").sum()
-    pending = (filtered["Status Group"] == "Pending").sum()
-    amount = filtered["Amount"].sum()
-
-    # ======================================================
-    # PROJECT DASHBOARD
-    # ======================================================
-
-    if page == "Project Dashboard":
-
-        st.markdown("### Executive Project Summary")
-
-        a, b, c, d, e = st.columns(5)
-
+        a, b, c = st.columns(3)
         with a:
-            kpi("Total Projects", f"{total:,}")
+            metric("Project records", f"{len(all_projects):,}")
         with b:
-            kpi("Completed", f"{completed:,}")
+            metric(
+                "Districts represented",
+                all_projects[district_col].nunique()
+                if district_col else "Not available"
+            )
         with c:
-            kpi("Ongoing", f"{ongoing:,}")
-        with d:
-            kpi("Pending", f"{pending:,}")
-        with e:
-            kpi("Project Value", money(amount))
+            metric(
+                "Total recorded value",
+                format_money(money_value(all_projects, amount_col))
+            )
 
-        st.markdown("### Project Status Distribution")
+        if status_col:
+            status_counts = (
+                all_projects[status_col].fillna("Not specified")
+                .astype(str).value_counts().reset_index()
+            )
+            status_counts.columns = ["Status", "Projects"]
 
-        status_counts = (
-            filtered["Status Group"]
-            .value_counts()
-            .reset_index()
-        )
-        status_counts.columns = ["Status", "Projects"]
-
-        if not status_counts.empty:
             fig = px.pie(
                 status_counts,
                 names="Status",
                 values="Projects",
-                hole=.55,
-                color_discrete_sequence=[
-                    "#23754b", "#e0b52c", "#c65c48",
-                    "#477da5", "#929b94"
-                ]
+                hole=0.55,
+                title="Project Status Distribution"
+            )
+            fig.update_layout(template="plotly_white")
+            st.plotly_chart(fig, use_container_width=True)
+
+        if district_col:
+            district_counts = (
+                all_projects[district_col].fillna("Not specified")
+                .astype(str).value_counts().head(15)
+                .reset_index()
+            )
+            district_counts.columns = ["District", "Projects"]
+
+            fig = px.bar(
+                district_counts,
+                x="Projects",
+                y="District",
+                orientation="h",
+                title="Top Districts by Project Records",
+                color="Projects",
+                color_continuous_scale=["#b9d9c5", "#075b38"]
+            )
+            fig.update_layout(
+                template="plotly_white",
+                yaxis={"categoryorder": "total ascending"}
             )
             st.plotly_chart(fig, use_container_width=True)
 
-        st.markdown("### District Project Performance")
+        st.dataframe(all_projects, use_container_width=True)
 
-        district_summary = (
-            filtered.groupby("District")
-            .agg(
-                Total=("Project", "count"),
-                Completed=("Status Group",
-                           lambda x: (x == "Completed").sum()),
-                Pending=("Status Group",
-                         lambda x: (x == "Pending").sum()),
-                Amount=("Amount", "sum")
-            )
-            .reset_index()
+# =========================================================
+# DISTRICT INTELLIGENCE
+# =========================================================
+elif page == "District Intelligence":
+
+    section("Karnataka District Intelligence")
+
+    district_col = find_column(
+        all_projects,
+        ["district", "district name"]
+    )
+
+    if all_projects.empty or district_col is None:
+        st.warning(
+            "District data is not available. Upload a CSV containing "
+            "a District or District Name column."
         )
+    else:
+        district_summary = (
+            all_projects.groupby(district_col, dropna=False)
+            .size().reset_index(name="Projects")
+        )
+        district_summary.columns = ["District", "Projects"]
 
-        district_summary["Completion Rate (%)"] = (
-            district_summary["Completed"]
-            / district_summary["Total"].replace(0, 1) * 100
-        ).round(1)
-
+        st.markdown("### District project distribution")
         st.dataframe(
-            district_summary,
-            use_container_width=True,
-            hide_index=True
+            district_summary.sort_values("Projects", ascending=False),
+            use_container_width=True
         )
 
-    # ======================================================
-    # DISTRICT INTELLIGENCE
-    # ======================================================
+        st.markdown("### Interactive district map")
 
-    elif page == "District Intelligence":
-
-        st.markdown("### Karnataka District Map")
-
-        district_summary = (
-            filtered.groupby("District")
-            .agg(
-                Projects=("Project", "count"),
-                Completed=("Status Group",
-                           lambda x: (x == "Completed").sum()),
-                Pending=("Status Group",
-                         lambda x: (x == "Pending").sum()),
-                Amount=("Amount", "sum")
-            )
-            .reset_index()
-        )
-
-        geojson = None
-
-        if geo_upload is not None:
+        if geojson_upload is not None:
             try:
-                geojson = json.load(geo_upload)
-            except Exception as error:
-                st.error(f"Invalid GeoJSON: {error}")
+                geojson_data = json.load(geojson_upload)
 
-        elif Path("karnataka_districts.geojson").exists():
-            try:
-                with open(
-                    "karnataka_districts.geojson",
-                    encoding="utf-8"
-                ) as file:
-                    geojson = json.load(file)
-            except Exception as error:
-                st.error(f"Could not read GeoJSON: {error}")
-
-        if geojson:
-
-            features = geojson.get("features", [])
-
-            if not features:
-                st.error("GeoJSON contains no district features.")
-            else:
-
-                properties = features[0].get("properties", {})
-                name_field = None
-
-                candidates = [
-                    "district", "district_name", "districtname",
-                    "dtname", "name", "NAME_2", "DISTRICT"
-                ]
-
-                for candidate in candidates:
-                    for prop in properties:
-                        if norm(prop) == norm(candidate):
-                            name_field = prop
-                            break
-                    if name_field:
-                        break
-
-                if not name_field:
-                    st.error(
-                        "District name field not found. "
-                        f"Available properties: {list(properties.keys())}"
-                    )
+                features = geojson_data.get("features", [])
+                if not features:
+                    st.error("The uploaded GeoJSON has no features.")
                 else:
+                    props = features[0].get("properties", {})
+                    property_options = list(props.keys())
 
-                    for feature in features:
-                        props = feature["properties"]
-                        props["map_key"] = norm(props.get(name_field, ""))
+                    selected_property = st.selectbox(
+                        "Select district-name field in GeoJSON",
+                        property_options
+                    )
 
-                    district_summary["map_key"] = (
-                        district_summary["District"].apply(norm)
+                    geo_names = [
+                        str(f.get("properties", {}).get(selected_property, ""))
+                        for f in features
+                    ]
+
+                    map_df = district_summary.copy()
+                    map_df["District_key"] = (
+                        map_df["District"].astype(str).str.lower().str.strip()
                     )
 
                     fig = px.choropleth(
-                        district_summary,
-                        geojson=geojson,
-                        locations="map_key",
-                        featureidkey="properties.map_key",
+                        map_df,
+                        geojson=geojson_data,
+                        locations="District",
+                        featureidkey=f"properties.{selected_property}",
                         color="Projects",
                         hover_name="District",
-                        hover_data=[
-                            "Projects", "Completed",
-                            "Pending", "Amount"
-                        ],
-                        color_continuous_scale=[
-                            "#e5f2e8", "#9dcaaa",
-                            "#4d9665", "#174b32"
-                        ],
-                        title="District-wise MPLADS Projects"
+                        hover_data={"Projects": True},
+                        color_continuous_scale=["#e4f2e8", "#087443", "#063b2b"],
+                        title="MPLADS Project Records by District"
                     )
 
                     fig.update_geos(
                         fitbounds="locations",
                         visible=False
                     )
-                    fig.update_layout(height=650)
-
-                    st.plotly_chart(
-                        fig,
-                        use_container_width=True
+                    fig.update_layout(
+                        template="plotly_white",
+                        height=650,
+                        margin=dict(l=0, r=0, t=55, b=0)
                     )
+                    st.plotly_chart(fig, use_container_width=True)
 
+            except Exception as e:
+                st.error(f"Could not read GeoJSON: {e}")
         else:
-            st.warning(
-                "Upload karnataka_districts.geojson to display "
-                "the interactive district map."
+            st.info(
+                "Upload a Karnataka district GeoJSON file in the sidebar "
+                "to activate the interactive choropleth map."
+            )
+            st.image(
+                KARNATAKA_MAP,
+                caption="Karnataka district reference map",
+                use_container_width=True
             )
 
-        st.markdown("### District-wise Statistics")
-        st.dataframe(
-            district_summary,
-            use_container_width=True,
-            hide_index=True
-        )
+# =========================================================
+# INFRASTRUCTURE GALLERY
+# =========================================================
+elif page == "Infrastructure Gallery":
 
-    # ======================================================
-    # INFRASTRUCTURE GALLERY
-    # ======================================================
+    section("Karnataka Infrastructure Gallery")
 
-    elif page == "Infrastructure Gallery":
+    st.write(
+        "A visual showcase of infrastructure categories relevant to "
+        "public development and MPLADS project monitoring."
+    )
 
-        st.markdown("### Karnataka Infrastructure Gallery")
-
-        gallery_items = [
-            ("roads", "Road Development", "Road infrastructure"),
-            ("bridges", "Bridge Construction", "Bridge infrastructure"),
-            ("buildings", "Government Buildings", "Public buildings"),
-            ("rural", "Rural Development", "Rural infrastructure")
-        ]
-
-        for start in range(0, len(gallery_items), 2):
-            cols = st.columns(2)
-
-            for col, item in zip(
-                cols, gallery_items[start:start+2]
-            ):
-                name, title, description = item
-
-                with col:
-                    st.markdown(
-                        f"<div class='gallery-card'>"
-                        f"<div class='gallery-title'>{title}</div>"
-                        f"<p>{description}</p></div>",
-                        unsafe_allow_html=True
-                    )
-
-                    image_path = local_image(name)
-
-                    if image_path:
-                        st.image(
-                            image_path,
-                            use_container_width=True
-                        )
-                    else:
-                        st.info(
-                            f"Upload the {title} photograph "
-                            "using the sidebar."
-                        )
-
-        st.markdown("### Add Project Photographs")
-
-        st.write(
-            "Upload actual project photographs through the sidebar. "
-            "These can be used to build a verified project gallery."
-        )
-
-    # ======================================================
-    # FINANCIAL ANALYSIS
-    # ======================================================
-
-    elif page == "Financial Analysis":
-
-        st.markdown("### Financial Monitoring")
-
-        f1, f2, f3 = st.columns(3)
-
-        f1.metric("Total Project Value", money(amount))
-        f2.metric(
-            "Average Project Value",
-            money(filtered["Amount"].mean() if total else 0)
-        )
-        f3.metric(
-            "Projects with Amount",
-            int((filtered["Amount"] > 0).sum())
-        )
-
-        financial = (
-            filtered.groupby("District")["Amount"]
-            .sum()
-            .reset_index()
-            .sort_values("Amount", ascending=False)
-        )
-
-        fig = px.bar(
-            financial,
-            x="District",
-            y="Amount",
-            color="Amount",
-            color_continuous_scale=["#b7d8c1", "#174b32"],
-            title="District-wise Project Value"
-        )
-
-        fig.update_layout(xaxis_tickangle=-45)
-        st.plotly_chart(fig, use_container_width=True)
-
-        category = (
-            filtered.groupby("Category")["Amount"]
-            .sum()
-            .reset_index()
-        )
-
-        fig = px.pie(
-            category,
-            names="Category",
-            values="Amount",
-            hole=.5,
-            title="Sector-wise Project Value"
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-        st.dataframe(
-            financial,
-            use_container_width=True,
-            hide_index=True
-        )
-
-    # ======================================================
-    # MP AND CONSTITUENCY
-    # ======================================================
-
-    elif page == "MP & Constituency":
-
-        st.markdown("### MP-wise Project Analysis")
-
-        mp_summary = (
-            filtered.groupby("MP")
-            .agg(
-                Projects=("Project", "count"),
-                Completed=("Status Group",
-                           lambda x: (x == "Completed").sum()),
-                Pending=("Status Group",
-                         lambda x: (x == "Pending").sum()),
-                Amount=("Amount", "sum")
-            )
-            .reset_index()
-            .sort_values("Projects", ascending=False)
-        )
-
-        fig = px.bar(
-            mp_summary.head(20),
-            x="MP",
-            y="Projects",
-            color="Projects",
-            title="MP-wise Project Distribution"
-        )
-
-        fig.update_layout(xaxis_tickangle=-45)
-        st.plotly_chart(fig, use_container_width=True)
-
-        st.dataframe(
-            mp_summary,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        st.markdown("### Constituency-wise Analysis")
-
-        constituency = (
-            filtered.groupby("Constituency")
-            .size()
-            .reset_index(name="Projects")
-            .sort_values("Projects", ascending=False)
-        )
-
-        st.dataframe(
-            constituency,
-            use_container_width=True,
-            hide_index=True
-        )
-
-    # ======================================================
-    # PROJECT EXPLORER
-    # ======================================================
-
-    elif page == "Project Explorer":
-
-        st.markdown("### Search and Explore Projects")
-
-        search = st.text_input(
-            "Search by project, district, MP or constituency"
-        )
-
-        result = filtered.copy()
-
-        if search:
-            mask = result.astype(str).apply(
-                lambda column: column.str.contains(
-                    search,
-                    case=False,
-                    na=False
+    for start in range(0, len(GALLERY), 2):
+        cols = st.columns(2)
+        for j, item in enumerate(GALLERY[start:start + 2]):
+            with cols[j]:
+                st.image(
+                    item["image"],
+                    use_container_width=True
                 )
-            ).any(axis=1)
+                st.subheader(item["title"])
+                st.caption(item["description"])
 
-            result = result[mask]
+    st.markdown("""
+    <div class="notice">
+    These photographs are illustrative examples, not evidence that a
+    particular project was funded or completed under MPLADS.
+    </div>
+    """, unsafe_allow_html=True)
 
-        status_options = sorted(
-            result["Status Group"].dropna().unique()
+# =========================================================
+# FINANCIAL ANALYSIS
+# =========================================================
+elif page == "Financial Analysis":
+
+    section("Financial Analysis")
+
+    if all_projects.empty:
+        st.warning("Upload project CSV data to view financial analysis.")
+    else:
+        amount_col = find_column(
+            all_projects,
+            [
+                "amount", "project cost", "sanctioned amount",
+                "estimated cost", "expenditure", "fund amount"
+            ]
         )
 
-        chosen_status = st.multiselect(
-            "Filter project status",
-            status_options,
-            default=status_options
+        district_col = find_column(
+            all_projects,
+            ["district", "district name"]
         )
 
-        result = result[
-            result["Status Group"].isin(chosen_status)
-        ]
+        if amount_col is None:
+            st.warning(
+                "No amount or project cost column was detected. "
+                "Please check your CSV column headings."
+            )
+        else:
+            financial_df = all_projects.copy()
+            financial_df["_amount"] = pd.to_numeric(
+                financial_df[amount_col].astype(str)
+                .str.replace(",", "", regex=False)
+                .str.replace("₹", "", regex=False)
+                .str.extract(r"(-?\d+\.?\d*)")[0],
+                errors="coerce"
+            ).fillna(0)
 
-        st.write(f"Matching projects: {len(result)}")
+            total = financial_df["_amount"].sum()
+            metric("Total recorded project amount", format_money(total))
 
-        st.dataframe(
-            result,
-            use_container_width=True,
-            hide_index=True
+            if district_col:
+                district_finance = (
+                    financial_df.groupby(district_col)["_amount"]
+                    .sum().reset_index()
+                )
+                district_finance.columns = ["District", "Amount"]
+
+                fig = px.bar(
+                    district_finance.sort_values(
+                        "Amount", ascending=False
+                    ).head(15),
+                    x="District",
+                    y="Amount",
+                    title="District-wise Recorded Project Amount",
+                    color="Amount",
+                    color_continuous_scale=["#b9d9c5", "#075b38"]
+                )
+                fig.update_layout(template="plotly_white")
+                st.plotly_chart(fig, use_container_width=True)
+
+            st.dataframe(
+                financial_df,
+                use_container_width=True
+            )
+
+# =========================================================
+# MP & CONSTITUENCY
+# =========================================================
+elif page == "MP & Constituency":
+
+    section("MP & Constituency Analysis")
+
+    mp_col = find_column(
+        all_projects,
+        ["mp name", "member of parliament", "mp", "member name"]
+    )
+    constituency_col = find_column(
+        all_projects,
+        ["constituency", "parliamentary constituency"]
+    )
+
+    if all_projects.empty:
+        st.warning("Upload project data to view this section.")
+    elif mp_col is None and constituency_col is None:
+        st.warning(
+            "MP or constituency columns were not detected in your CSV."
+        )
+    else:
+        selected_col = mp_col if mp_col else constituency_col
+
+        summary = (
+            all_projects.groupby(selected_col, dropna=False)
+            .size().reset_index(name="Projects")
+            .sort_values("Projects", ascending=False)
+        )
+        summary.columns = ["MP / Constituency", "Projects"]
+
+        fig = px.bar(
+            summary,
+            x="MP / Constituency",
+            y="Projects",
+            title="Project Records by MP / Constituency",
+            color="Projects",
+            color_continuous_scale=["#b9d9c5", "#075b38"]
+        )
+        fig.update_layout(template="plotly_white")
+        st.plotly_chart(fig, use_container_width=True)
+        st.dataframe(summary, use_container_width=True)
+
+# =========================================================
+# PROJECT EXPLORER
+# =========================================================
+elif page == "Project Explorer":
+
+    section("Project Explorer")
+
+    if all_projects.empty:
+        st.warning("No project records are available.")
+    else:
+        filtered = all_projects.copy()
+
+        district_col = find_column(
+            filtered,
+            ["district", "district name"]
+        )
+        status_col = find_column(
+            filtered,
+            ["status", "project status", "work status"]
         )
 
+        if district_col:
+            districts = sorted(
+                filtered[district_col].dropna().astype(str).unique()
+            )
+            selected_district = st.selectbox(
+                "Filter by district",
+                ["All Districts"] + districts
+            )
+            if selected_district != "All Districts":
+                filtered = filtered[
+                    filtered[district_col].astype(str) == selected_district
+                ]
+
+        if status_col:
+            statuses = sorted(
+                filtered[status_col].dropna().astype(str).unique()
+            )
+            selected_status = st.selectbox(
+                "Filter by project status",
+                ["All Statuses"] + statuses
+            )
+            if selected_status != "All Statuses":
+                filtered = filtered[
+                    filtered[status_col].astype(str) == selected_status
+                ]
+
+        st.write(f"**Matching project records: {len(filtered):,}**")
+        st.dataframe(filtered, use_container_width=True)
+
+        csv_data = filtered.to_csv(index=False).encode("utf-8")
         st.download_button(
-            "Download Project Report CSV",
-            data=result.to_csv(index=False).encode("utf-8"),
-            file_name="karnataka_mplads_report.csv",
+            "Download filtered projects CSV",
+            data=csv_data,
+            file_name="karnataka_mplads_filtered_projects.csv",
             mime="text/csv"
         )
 
-    # ======================================================
-    # DATA QUALITY
-    # ======================================================
+# =========================================================
+# DATA QUALITY
+# =========================================================
+elif page == "Data Quality":
 
-    elif page == "Data Quality":
+    section("Data Quality & Source Information")
 
-        st.markdown("### Dataset Quality Review")
+    sources = {
+        "Recommended Projects": recommended,
+        "Sanctioned Projects": sanctioned,
+        "Completed Projects": completed
+    }
 
-        q1, q2, q3 = st.columns(3)
+    for name, df in sources.items():
+        st.markdown(f"### {name}")
+        if df.empty:
+            st.warning("No data loaded.")
+        else:
+            q1, q2, q3 = st.columns(3)
+            with q1:
+                metric("Rows", f"{len(df):,}")
+            with q2:
+                metric("Columns", f"{len(df.columns):,}")
+            with q3:
+                metric("Missing cells", f"{int(df.isna().sum().sum()):,}")
 
-        q1.metric("Total Records", len(data))
-        q2.metric(
-            "Unknown District",
-            int((data["District"].str.lower() == "unknown").sum())
-        )
-        q3.metric(
-            "Missing or Zero Amount",
-            int((data["Amount"] <= 0).sum())
-        )
+            with st.expander("View column names and sample records"):
+                st.write(list(df.columns))
+                st.dataframe(df.head(10), use_container_width=True)
 
-        st.markdown("### Dataset Preview")
+    st.markdown("""
+    <div class="notice">
+    Dashboard calculations depend on the uploaded CSV data and detected
+    column names. Please verify totals and project statuses against the
+    original official records before presenting them as factual figures.
+    </div>
+    """, unsafe_allow_html=True)
 
-        st.dataframe(
-            data.head(200),
-            use_container_width=True
-        )
-
-        st.markdown("### Available Fields")
-        st.write(list(data.columns))
-
-# ==========================================================
+# =========================================================
 # FOOTER
-# ==========================================================
-
-st.markdown("""
-<div class="footer">
-    <h3 style="color:white">KARNATAKA MPLADS</h3>
-    Infrastructure Development & Project Monitoring Portal
-    <hr>
-    Academic project prototype • Not an official government website
-</div>
-""", unsafe_allow_html=True)
+# =========================================================
+st.markdown("---")
+st.markdown(
+    "<center style='color:#718076;font-size:12px;'>"
+    "Karnataka MPLADS Infrastructure Development & Monitoring Portal"
+    "<br>Academic project prototype • Data subject to verification"
+    "</center>",
+    unsafe_allow_html=True
+)
