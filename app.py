@@ -1,1070 +1,713 @@
+import os, io, re, sqlite3, math, hashlib
+from datetime import datetime, date
+from pathlib import Path
+
 import streamlit as st
 import pandas as pd
-import numpy as np
 import plotly.express as px
-from pathlib import Path
-from PIL import Image
-from datetime import datetime
-import sqlite3
-import io
-import hashlib
+import plotly.graph_objects as go
+from PIL import Image, ImageChops, ImageStat, ExifTags
+from risk_engine import run_risk_engine
 
-st.set_page_config(
-    page_title="Karnataka MPLADS AI Monitor",
-    page_icon="🏛️",
-    layout="wide"
-)  
+# ============================================================
+# MPLADS AI MONITOR - upgraded demonstration build
+# Works with the three uploaded lifecycle CSVs or a combined CSV.
+# AI outputs are screening/decision-support signals, not proof.
+# ============================================================
 
-# =====================================================
-# PREMIUM 3D GLASSMORPHISM DESIGN
-# =====================================================
+st.set_page_config(page_title="MPLADS AI Monitoring Platform", page_icon="🏛️", layout="wide")
+
+BASE = Path(__file__).resolve().parent
+DB_PATH = BASE / "mplads_feedback.db"
+DATA_FILES = {
+    "recommended": BASE / "mplads_recommended.csv",
+    "sanctioned": BASE / "mplads_sanctioned.csv",
+    "completed": BASE / "mplads_completed.csv",
+}
+STATUS_COLORS = {"Recommended": "#64748b", "Sanctioned": "#2563eb", "Completed": "#16a34a"}
 
 st.markdown("""
 <style>
-
-/* Main background */
 .stApp {
-    background:
-        radial-gradient(circle at 10% 10%, #12345a 0%, transparent 35%),
-        radial-gradient(circle at 90% 80%, #123d4d 0%, transparent 35%),
-        linear-gradient(135deg, #071426, #0b1930, #101f38);
-    color: #eaf4ff;
+  background: radial-gradient(circle at 8% 8%, rgba(0,190,255,.16), transparent 28%),
+              radial-gradient(circle at 92% 82%, rgba(0,220,190,.12), transparent 30%),
+              linear-gradient(135deg,#061426 0%,#0a1d34 55%,#102944 100%);
+  color:#eaf5ff;
 }
-
-/* Main content spacing */
-.block-container {
-    padding-top: 2rem;
-    padding-bottom: 3rem;
-    max-width: 1500px;
-}
-
-/* Headings */
-h1, h2, h3 {
-    color: #f0f8ff !important;
-    font-weight: 750 !important;
-    letter-spacing: 0.3px;
-}
-
-/* Sidebar */
-[data-testid="stSidebar"] {
-    background: linear-gradient(
-        180deg,
-        #08182d,
-        #102b48,
-        #071426
-    );
-    border-right: 1px solid rgba(65, 190, 255, 0.25);
-}
-
-[data-testid="stSidebar"] * {
-    color: #e5f4ff;
-}
-
-/* Sidebar navigation */
-[data-testid="stSidebar"] [role="radiogroup"] label {
-    background: rgba(255,255,255,0.035);
-    border: 1px solid rgba(80,180,255,0.10);
-    padding: 10px;
-    border-radius: 10px;
-    margin-bottom: 7px;
-    transition: all 0.25s ease;
-}
-
-[data-testid="stSidebar"] [role="radiogroup"] label:hover {
-    background: rgba(0,190,255,0.15);
-    transform: translateX(4px);
-}
-
-/* Glass KPI cards */
-[data-testid="stMetric"] {
-    background: linear-gradient(
-        145deg,
-        rgba(30, 65, 100, 0.75),
-        rgba(12, 30, 55, 0.85)
-    );
-    border: 1px solid rgba(80, 190, 255, 0.28);
-    border-radius: 18px;
-    padding: 22px 18px;
-    box-shadow:
-        0 12px 30px rgba(0,0,0,0.28),
-        inset 0 1px 1px rgba(255,255,255,0.12);
-    transition: all 0.3s ease;
-}
-
-[data-testid="stMetric"]:hover {
-    transform: translateY(-6px) scale(1.015);
-    border-color: #28d9ff;
-    box-shadow: 0 15px 35px rgba(0,190,255,0.18);
-}
-
-[data-testid="stMetricLabel"] {
-    color: #9fc8e8 !important;
-}
-
-[data-testid="stMetricValue"] {
-    color: #42dcff !important;
-    font-weight: 800 !important;
-}
-
-/* Charts and content containers */
-[data-testid="stVerticalBlockBorderWrapper"] {
-    background: rgba(18, 42, 70, 0.48);
-    border: 1px solid rgba(80,180,255,0.18);
-    border-radius: 18px;
-}
-
-/* Buttons */
-.stButton > button,
-.stDownloadButton > button {
-    background: linear-gradient(110deg, #087fc5, #05b9d5);
-    color: white !important;
-    border: 1px solid rgba(100,220,255,0.5);
-    border-radius: 11px;
-    font-weight: 700;
-    transition: all 0.25s ease;
-}
-
-.stButton > button:hover,
-.stDownloadButton > button:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 8px 22px rgba(0,190,255,0.3);
-}
-
-/* Input fields */
-.stTextInput input,
-.stSelectbox div[data-baseweb="select"],
-.stTextArea textarea {
-    background: rgba(15, 38, 65, 0.85);
-    color: white;
-    border-radius: 10px;
-}
-
-/* Data tables */
-[data-testid="stDataFrame"] {
-    border: 1px solid rgba(70,180,255,0.25);
-    border-radius: 14px;
-    overflow: hidden;
-}
-
-/* Dividers */
-hr {
-    border-color: rgba(80,180,255,0.22);
-}
-
-/* Smooth page appearance */
-.main .block-container {
-    animation: appear 0.65s ease-out;
-}
-
-@keyframes appear {
-    from {
-        opacity: 0;
-        transform: translateY(12px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-/* Mobile layout */
-@media (max-width: 768px) {
-    .block-container {
-        padding-left: 1rem;
-        padding-right: 1rem;
-    }
-}
-
+.block-container {padding-top:1.4rem;padding-bottom:2.4rem;max-width:1550px}
+h1,h2,h3,h4,p,label,[data-testid="stMarkdownContainer"] {color:#eaf5ff}
+[data-testid="stMetric"] {background:linear-gradient(145deg,rgba(28,64,96,.88),rgba(10,30,52,.94));border:1px solid rgba(70,190,255,.28);padding:18px;border-radius:17px;box-shadow:0 12px 28px rgba(0,0,0,.22),inset 0 1px 1px rgba(255,255,255,.10)}
+[data-testid="stMetricLabel"] {color:#a9c9e3 !important}
+[data-testid="stMetricValue"] {color:#49dcff !important;font-weight:800}
+section[data-testid="stSidebar"] {background:linear-gradient(180deg,#061528,#102d4b 58%,#07182b);border-right:1px solid rgba(60,190,255,.25)}
+section[data-testid="stSidebar"] * {color:#edf7ff}
+section[data-testid="stSidebar"] [role="radiogroup"] label {background:rgba(255,255,255,.045);border:1px solid rgba(90,190,255,.12);border-radius:10px;padding:7px;margin:3px 0}
+div[data-testid="stDataFrame"] {border:1px solid rgba(70,180,255,.28);border-radius:12px;overflow:hidden}
+.stButton>button,.stDownloadButton>button {background:linear-gradient(110deg,#087fc5,#05b9d5);color:white;border:1px solid rgba(100,220,255,.45);border-radius:10px;font-weight:700}
+.hero {padding:22px 24px;border:1px solid rgba(95,205,255,.32);border-radius:18px;background:linear-gradient(110deg,rgba(8,34,60,.96),rgba(17,83,112,.88));box-shadow:0 16px 36px rgba(0,0,0,.28),inset 0 1px 1px rgba(255,255,255,.12);color:white;margin-bottom:18px}
+.hero h1,.hero p {color:#f4fbff !important}
+[data-testid="stVerticalBlockBorderWrapper"] {background:rgba(18,44,72,.45);border:1px solid rgba(75,180,235,.18);border-radius:16px}
+hr {border-color:rgba(80,180,255,.22)}
+@media(max-width:768px){.block-container{padding-left:1rem;padding-right:1rem}}
 </style>
 """, unsafe_allow_html=True)
 
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "mplads_feedback.db"
+def safe_read_csv(path):
+    try:
+        return pd.read_csv(path)
+    except Exception:
+        return pd.DataFrame()
 
-# =====================================================
-# DESIGN
-# =====================================================
-st.markdown("""
-<style>
-.stApp { background-color: #f4f7fb; }
-.block-container { padding-top: 1.5rem; }
-[data-testid="stMetric"] {
-    background: white;
-    padding: 14px;
-    border-radius: 12px;
-    border: 1px solid #e5eaf1;
-}
-[data-testid="stSidebar"] { background-color: #10243a; }
-[data-testid="stSidebar"] * { color: white; }
-h1, h2, h3 { color: #17365d; }
-</style>
-""", unsafe_allow_html=True)
+def normalise_id(s):
+    return s.astype(str).str.strip().replace({"nan": "", "None": ""})
 
-# =====================================================
-# DATA LOADING
-# =====================================================
-def clean_bool(series):
-    return (
-        series.astype(str).str.strip().str.lower()
-        .map({
-            "true": True, "1": True, "yes": True, "y": True,
-            "false": False, "0": False, "no": False, "n": False
-        })
-        .fillna(False)
-    )
+def to_num(s):
+    return pd.to_numeric(s, errors="coerce").fillna(0)
 
-def first_existing(columns, candidates):
-    for name in candidates:
-        if name in columns:
-            return name
-    return None
+def parse_dates(df, cols):
+    for c in cols:
+        if c in df.columns:
+            df[c] = pd.to_datetime(df[c], errors="coerce", dayfirst=True)
+    return df
 
-@st.cache_data
-def load_data():
-    combined = BASE_DIR / "MPLADS_Dashboard_Data.csv"
+@st.cache_data(show_spinner=False)
+def load_lifecycle_data(uploaded_files=None):
+    """Load three lifecycle CSVs and join them by the official recommendation ID.
 
-    recommended_file = BASE_DIR / "mplads_recommended.csv"
-    sanctioned_file = BASE_DIR / "mplads_sanctioned.csv"
-    completed_file = BASE_DIR / "mplads_completed.csv"
+    Stage membership is derived from presence in each source file, not from
+    amount fields (the recommendation export can contain a sanction amount
+    even when a project is still pending).
+    """
+    frames = {}
+    if uploaded_files:
+        for name, f in uploaded_files.items():
+            if f is not None:
+                try:
+                    f.seek(0)
+                    frames[name] = pd.read_csv(f)
+                except Exception:
+                    pass
+    for name, path in DATA_FILES.items():
+        if name not in frames and path.exists():
+            frames[name] = safe_read_csv(path)
 
-    if combined.exists():
-        data = pd.read_csv(combined, low_memory=False)
+    rec = frames.get("recommended", pd.DataFrame()).copy()
+    san = frames.get("sanctioned", pd.DataFrame()).copy()
+    com = frames.get("completed", pd.DataFrame()).copy()
+    key = "WORK_RECOMMENDATION_DTL_ID"
 
-    elif all(p.exists() for p in [
-        recommended_file, sanctioned_file, completed_file
-    ]):
-        rec = pd.read_csv(recommended_file, low_memory=False)
-        san = pd.read_csv(sanctioned_file, low_memory=False)
-        com = pd.read_csv(completed_file, low_memory=False)
+    if all(x.empty for x in (rec, san, com)):
+        combined = safe_read_csv(BASE / "MPLADS_Dashboard_Data.csv")
+        if combined.empty:
+            return pd.DataFrame(), {"recommended": rec, "sanctioned": san, "completed": com}
+        return combined, {"recommended": rec, "sanctioned": san, "completed": com}
 
-        key = "WORK_RECOMMENDATION_DTL_ID"
+    for d in (rec, san, com):
+        if key in d:
+            d[key] = normalise_id(d[key])
+            d.drop(d[d[key].eq("")].index, inplace=True)
 
-        if key not in rec.columns or key not in san.columns or key not in com.columns:
-            raise ValueError(
-                "All three CSV files must contain WORK_RECOMMENDATION_DTL_ID."
-            )
-
-        # Remove duplicate records for safe merging.
-        rec = rec.drop_duplicates(subset=[key], keep="last")
-        san = san.drop_duplicates(subset=[key], keep="last")
-        com = com.drop_duplicates(subset=[key], keep="last")
-
-        data = rec.merge(san, on=key, how="outer", suffixes=("", "_SAN"))
-        data = data.merge(com, on=key, how="outer", suffixes=("", "_COM"))
-
-        # Restore values from suffixed columns where original is empty.
-        for col in list(data.columns):
-            if col.endswith("_SAN") or col.endswith("_COM"):
-                base = col.rsplit("_", 1)[0]
-                if base in data.columns:
-                    data[base] = data[base].combine_first(data[col])
-                else:
-                    data[base] = data[col]
-                data.drop(columns=[col], inplace=True)
-
+    # Construct the union of IDs so records found in only one lifecycle export remain visible.
+    id_frames = [d[[key]].drop_duplicates() for d in (rec, san, com) if key in d]
+    if id_frames:
+        base = pd.concat(id_frames, ignore_index=True).drop_duplicates(key)
     else:
-        raise FileNotFoundError(
-            "No dataset found. Upload MPLADS_Dashboard_Data.csv OR all three "
-            "files: mplads_recommended.csv, mplads_sanctioned.csv, "
-            "mplads_completed.csv."
-        )
+        # Fallback for malformed files without the lifecycle key.
+        base = rec.copy() if not rec.empty else (san.copy() if not san.empty else com.copy())
+        base["_ROW_ID"] = range(len(base))
+        return base, {"recommended": rec, "sanctioned": san, "completed": com}
 
-    data.columns = [str(c).strip() for c in data.columns]
+    def attach_source(base_df, source_df, label):
+        if source_df.empty or key not in source_df:
+            return base_df
+        source = source_df.drop_duplicates(key, keep="last").copy()
+        # Keep common descriptive columns from recommended first; retain source-specific
+        # values for amounts and dates with explicit suffixes.
+        rename = {}
+        for col in source.columns:
+            if col == key:
+                continue
+            if col in base_df.columns:
+                rename[col] = f"{col}_{label}"
+        source = source.rename(columns=rename)
+        return base_df.merge(source, on=key, how="left")
 
-    # Add optional columns if absent.
-    defaults = {
-        "WORK_RECOMMENDATION_DTL_ID": "",
-        "WORK_DESCRIPTION": "",
-        "CONSTITUENCY": "Unknown",
-        "MP_NAME": "Unknown",
-        "RECOMMENDED_AMOUNT": 0,
-        "SANCTION_AMOUNT": 0,
-        "ACTUAL_AMOUNT": 0,
-        "IS_RECOMMENDED": False,
-        "IS_SANCTIONED": False,
-        "IS_COMPLETED": False,
-        "ANOMALY_STATUS": "Not assessed",
-        "ANOMALY_V2": "Not assessed",
-        "REVIEW_REASON": ""
-    }
+    # Recommended export is the descriptive base; enrich with other source files.
+    if not rec.empty and key in rec:
+        base = rec.drop_duplicates(key, keep="last").copy()
+        # Add IDs that exist only in sanctioned/completed exports.
+        all_ids = pd.concat(id_frames, ignore_index=True).drop_duplicates(key)
+        missing = all_ids[~all_ids[key].isin(base[key])]
+        if not missing.empty:
+            base = pd.concat([base, missing], ignore_index=True, sort=False)
+    base = attach_source(base, san, "SANCTIONED")
+    base = attach_source(base, com, "COMPLETED")
 
-    for col, default in defaults.items():
-        if col not in data.columns:
-            data[col] = default
+    rec_ids = set(rec[key]) if key in rec else set()
+    san_ids = set(san[key]) if key in san else set()
+    com_ids = set(com[key]) if key in com else set()
+    base["IS_RECOMMENDED"] = base[key].isin(rec_ids)
+    base["IS_SANCTIONED"] = base[key].isin(san_ids)
+    base["IS_COMPLETED"] = base[key].isin(com_ids)
+    base["PROJECT_STAGE"] = "Not found in lifecycle exports"
+    base.loc[base["IS_RECOMMENDED"], "PROJECT_STAGE"] = "Recommended"
+    base.loc[base["IS_SANCTIONED"], "PROJECT_STAGE"] = "Sanctioned"
+    base.loc[base["IS_COMPLETED"], "PROJECT_STAGE"] = "Completed"
 
-    for col in ["IS_RECOMMENDED", "IS_SANCTIONED", "IS_COMPLETED"]:
-        data[col] = clean_bool(data[col])
+    # Source-of-truth amounts: use each stage's own export, not duplicated columns
+    # carried forward in another export.
+    for col, source_col in [("SANCTION_AMOUNT", "SANCTION_AMOUNT_SANCTIONED"),
+                            ("ACTUAL_AMOUNT", "ACTUAL_AMOUNT_COMPLETED")]:
+        if source_col in base:
+            base[col] = pd.to_numeric(base[source_col], errors="coerce")
+    if "RECOMMENDED_AMOUNT" in base:
+        base["RECOMMENDED_AMOUNT"] = pd.to_numeric(base["RECOMMENDED_AMOUNT"], errors="coerce")
 
-    for col in [
-        "RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT",
-        "AVERAGE_RATING", "LATITUDE", "LONGITUDE"
-    ]:
-        if col in data.columns:
-            data[col] = pd.to_numeric(data[col], errors="coerce")
+    date_cols = [c for c in base.columns if c.endswith("DATE") or c in ["ACTUAL_END_DATE", "TENURE_START_DATE", "TENURE_END_DATE"]]
+    for c in date_cols:
+        base[c] = pd.to_datetime(base[c], errors="coerce", dayfirst=True)
+    for c in ["RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT", "Total_Amt"]:
+        if c in base:
+            base[c] = pd.to_numeric(base[c], errors="coerce").fillna(0)
+    return base, {"recommended": rec, "sanctioned": san, "completed": com}
 
-    for col in ["WORK_DESCRIPTION", "CONSTITUENCY", "MP_NAME",
-                "ANOMALY_STATUS", "ANOMALY_V2", "REVIEW_REASON"]:
-        data[col] = data[col].fillna("").astype(str)
-
-    return data
-
-try:
-    df = load_data()
-except Exception as e:
-    st.error(f"Unable to load project data: {e}")
-    st.info(
-        "Check that the CSV files are in the same GitHub folder as app.py "
-        "and that their names are correct."
-    )
-    st.stop()
-
-# =====================================================
-# COMMON HELPERS
-# =====================================================
-def money_crore(value):
-    return f"₹{float(value or 0) / 10000000:,.2f} Cr"
-
-def safe_sum(frame, col):
-    if col not in frame.columns:
-        return 0.0
-    return pd.to_numeric(frame[col], errors="coerce").fillna(0).sum()
-
-def safe_table(frame, columns=None):
-    if columns:
-        columns = [c for c in columns if c in frame.columns]
-        frame = frame[columns]
-    st.dataframe(frame, use_container_width=True, hide_index=True)
-
-def csv_download(frame, filename, label):
-    st.download_button(
-        label,
-        frame.to_csv(index=False).encode("utf-8"),
-        filename,
-        "text/csv"
-    )
-
-def get_project_column():
-    return "WORK_RECOMMENDATION_DTL_ID"
-
-recommended = df[df["IS_RECOMMENDED"]]
-sanctioned = df[df["IS_SANCTIONED"]]
-completed = df[df["IS_COMPLETED"]]
-
-recommended_amount = safe_sum(recommended, "RECOMMENDED_AMOUNT")
-sanctioned_amount = safe_sum(sanctioned, "SANCTION_AMOUNT")
-actual_amount = safe_sum(completed, "ACTUAL_AMOUNT")
-
-# =====================================================
-# DATABASE FOR FEEDBACK AND ALERTS
-# =====================================================
 def init_db():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS feedback (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                project_id TEXT,
-                name TEXT,
-                message TEXT,
-                created_at TEXT
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS alerts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT,
-                details TEXT,
-                created_at TEXT
-            )
-        """)
-
-def save_feedback(project_id, name, message):
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute(
-            "INSERT INTO feedback(project_id,name,message,created_at) VALUES(?,?,?,?)",
-            (project_id, name, message, datetime.now().isoformat(timespec="seconds"))
-        )
-
-def save_alert(title, details):
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute(
-            "INSERT INTO alerts(title,details,created_at) VALUES(?,?,?)",
-            (title, details, datetime.now().isoformat(timespec="seconds"))
-        )
-
+    with sqlite3.connect(DB_PATH) as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, project_id TEXT,
+            constituency TEXT, category TEXT, description TEXT, contact TEXT,
+            status TEXT DEFAULT 'Submitted'
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS inspections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, project_id TEXT,
+            progress REAL, notes TEXT, photo_hash TEXT
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, project_id TEXT,
+            alert_type TEXT, severity TEXT, message TEXT, acknowledged INTEGER DEFAULT 0
+        )""")
 init_db()
 
-# =====================================================
-# NAVIGATION
-# =====================================================
-pages = [
-    "Overview",
-    "Project Explorer",
-    "Financial Intelligence",
-    "AI Investigation",
-    "Karnataka Insights",
-    "Reports Centre",
-    "AI Progress Detection",
-    "Image Comparison",
-    "Quality Screening",
-    "GPS Verification",
-    "GIS Project Map",
-    "Delay Risk Prediction",
-    "Budget Utilization",
-    "AI Data Assistant",
-    "Automated Reports",
-    "Fraud & Anomaly Screening",
-    "Citizen Feedback",
-    "Smart Alerts"
-]
+def money_cr(value):
+    return f"₹{value/1e7:,.2f} Cr"
 
-st.sidebar.title("🏛️ Karnataka Portal")
-st.sidebar.caption("MPLADS AI Monitor")
+def getcol(df, name, default=None):
+    return df[name] if name in df else pd.Series(default, index=df.index)
+
+def project_id_col(df):
+    for c in ["WORK_RECOMMENDATION_DTL_ID", "WORK_ID", "Sno"]:
+        if c in df: return c
+    return None
+
+def add_risk_flags(df):
+    d = df.copy()
+    d["RISK_REASON"] = ""
+    # Transparent rule-based screening, not trained prediction.
+    stage = getcol(d, "PROJECT_STAGE", "Recommended").astype(str)
+    if "RECOMMENDATION_DATE" in d:
+        recdate = pd.to_datetime(d["RECOMMENDATION_DATE"], errors="coerce")
+        age = (pd.Timestamp.today().normalize() - recdate).dt.days
+        risk = (stage != "Completed") & recdate.notna() & (age > 365)
+        d.loc[risk, "RISK_REASON"] += "Recommended over 12 months ago; "
+    if "SANCTION_DATE" in d:
+        sd = pd.to_datetime(d["SANCTION_DATE"], errors="coerce")
+        age2 = (pd.Timestamp.today().normalize() - sd).dt.days
+        risk2 = (stage == "Sanctioned") & sd.notna() & (age2 > 365)
+        d.loc[risk2, "RISK_REASON"] += "Sanctioned over 12 months ago; "
+    d["DELAY_RISK"] = d["RISK_REASON"].ne("")
+    return d
+
+def anomaly_screen(df):
+    d = df.copy()
+    amount_col = "SANCTION_AMOUNT" if "SANCTION_AMOUNT" in d else ("RECOMMENDED_AMOUNT" if "RECOMMENDED_AMOUNT" in d else None)
+    d["ANOMALY_FLAG"] = False
+    d["ANOMALY_REASON"] = ""
+    if amount_col:
+        vals = pd.to_numeric(d[amount_col], errors="coerce")
+        valid = vals[vals > 0]
+        if len(valid) >= 8:
+            q1, q3 = valid.quantile(.25), valid.quantile(.75)
+            upper = q3 + 1.5 * (q3-q1)
+            mask = vals > upper
+            d.loc[mask, "ANOMALY_FLAG"] = True
+            d.loc[mask, "ANOMALY_REASON"] = f"{amount_col} above IQR screening threshold"
+    idc = project_id_col(d)
+    if idc:
+        dup = d[idc].astype(str).duplicated(keep=False) & d[idc].notna()
+        d.loc[dup, "ANOMALY_FLAG"] = True
+        d.loc[dup, "ANOMALY_REASON"] += " Duplicate project identifier"
+    return d
+
+def make_pdf_report(title, summary, table_df):
+    try:
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        from reportlab.lib import colors
+        from reportlab.lib.styles import getSampleStyleSheet
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=landscape(A4), rightMargin=24, leftMargin=24, topMargin=24, bottomMargin=24)
+        styles = getSampleStyleSheet()
+        story = [Paragraph(title, styles["Title"]), Spacer(1, 12)]
+        for line in summary: story.append(Paragraph(str(line), styles["BodyText"]))
+        story.append(Spacer(1, 12))
+        small = table_df.head(35).copy().fillna("")
+        data = [list(map(str, small.columns))] + small.astype(str).values.tolist()
+        t = Table(data, repeatRows=1)
+        t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#173b5e")),
+                               ("TEXTCOLOR",(0,0),(-1,0),colors.white),
+                               ("GRID",(0,0),(-1,-1),.25,colors.grey),
+                               ("FONTSIZE",(0,0),(-1,-1),7),
+                               ("VALIGN",(0,0),(-1,-1),"TOP")]))
+        story.append(t); doc.build(story); buf.seek(0); return buf
+    except Exception as e:
+        return None
+
+# ---------------- Data loading ----------------
+st.sidebar.title("🏛️ MPLADS AI Monitor")
+st.sidebar.caption("Karnataka Public Development Monitoring")
 st.sidebar.divider()
+with st.sidebar.expander("Load / replace datasets", expanded=False):
+    st.caption("Upload any of the lifecycle CSVs. Uploaded files are used for this session.")
+    up_rec = st.file_uploader("Recommended CSV", type="csv", key="up_rec")
+    up_san = st.file_uploader("Sanctioned CSV", type="csv", key="up_san")
+    up_com = st.file_uploader("Completed CSV", type="csv", key="up_com")
+uploads = {"recommended": up_rec, "sanctioned": up_san, "completed": up_com}
+df, raw = load_lifecycle_data(uploads)
+if df.empty:
+    st.error("No project data found. Upload the recommended, sanctioned and completed CSV files in the sidebar.")
+    st.stop()
+
+df = add_risk_flags(df)
+df = anomaly_screen(df)
+df = run_risk_engine(df)
+id_col = project_id_col(df)
+if id_col is None:
+    df["PROJECT_ID_DISPLAY"] = df.index.astype(str)
+    id_col = "PROJECT_ID_DISPLAY"
+
+for c in ["RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT"]:
+    if c in df: df[c] = to_num(df[c])
+
+# Sidebar navigation: original six modules plus all 12 requested additions.
+pages = [
+    "Overview", "Project Explorer", "Financial Intelligence", "AI Investigation",
+    "Karnataka Insights", "Reports Centre",
+    "1. AI Progress Detection", "2. Image Comparison", "3. Quality Screening",
+    "4. GPS Verification", "5. GIS Project Map", "6. Delay Risk Prediction",
+    "7. Budget Utilization", "8. AI Data Assistant", "9. Automated Reports",
+    "10. Fraud & Anomaly Screening", "11. Citizen Feedback", "12. Smart Alerts",
+    "13. Explainable AI Risk Engine"
+]
 page = st.sidebar.radio("NAVIGATION", pages)
 st.sidebar.divider()
-st.sidebar.caption(f"Project records: {len(df):,}")
-st.sidebar.caption("AI flags are indicators for human review, not proof of fraud.")
+st.sidebar.caption(f"Loaded project records: {len(df):,}")
+st.sidebar.caption("AI flags are screening signals, not proof of wrongdoing.")
 
-# =====================================================
-# 1. OVERVIEW
-# =====================================================
+# Global helper columns
+stage_counts = df.get("PROJECT_STAGE", pd.Series("Unknown", index=df.index)).value_counts()
+recommended_amount = to_num(getcol(df, "RECOMMENDED_AMOUNT")).sum()
+sanctioned_amount = to_num(getcol(df, "SANCTION_AMOUNT")).sum()
+actual_amount = to_num(getcol(df, "ACTUAL_AMOUNT")).sum()
+completed_count = int(getcol(df, "IS_COMPLETED", False).fillna(False).astype(bool).sum())
+sanctioned_count = int(getcol(df, "IS_SANCTIONED", False).fillna(False).astype(bool).sum())
+constituency_count = getcol(df, "CONSTITUENCY").nunique()
+
+def project_table(data, max_rows=500):
+    wanted = [c for c in [id_col, "WORK_DESCRIPTION", "CONSTITUENCY", "MP_NAME", "PROJECT_STAGE",
+                          "RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT", "RISK_REASON"] if c in data]
+    return data[wanted].head(max_rows)
+
+def save_alert(project, typ, severity, message):
+    with sqlite3.connect(DB_PATH) as con:
+        con.execute("INSERT INTO alerts(created_at,project_id,alert_type,severity,message) VALUES(?,?,?,?,?)",
+                    (datetime.now().isoformat(timespec="seconds"), str(project), typ, severity, message))
+
+# ---------------- Original module 1: Overview ----------------
 if page == "Overview":
-    st.title("Karnataka Public Development Portal")
-    st.caption("MPLADS project, financial and development overview")
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total Projects", f"{len(df):,}")
-    c2.metric("Constituencies", f"{df['CONSTITUENCY'].nunique():,}")
-    c3.metric("Sanctioned Projects", f"{len(sanctioned):,}")
-    c4.metric("Completed Projects", f"{len(completed):,}")
-
-    st.subheader("Financial Overview")
-    a, b, c = st.columns(3)
-    a.metric("Recommended", money_crore(recommended_amount))
-    b.metric("Sanctioned", money_crore(sanctioned_amount))
-    c.metric("Actual Expenditure", money_crore(actual_amount))
-
-    status = pd.DataFrame({
-        "Stage": ["Recommended", "Sanctioned", "Completed"],
-        "Projects": [len(recommended), len(sanctioned), len(completed)]
-    })
-
-    left, right = st.columns(2)
+    st.markdown('<div class="hero"><h1>🏛️ Karnataka Public Development Portal</h1><p>MPLADS AI Monitor · Project lifecycle, financial intelligence and field monitoring</p></div>', unsafe_allow_html=True)
+    a,b,c,d = st.columns(4)
+    a.metric("Project records", f"{len(df):,}")
+    b.metric("Constituencies", f"{constituency_count:,}")
+    c.metric("Sanctioned", f"{sanctioned_count:,}")
+    d.metric("Completed", f"{completed_count:,}")
+    st.subheader("Financial overview")
+    x,y,z = st.columns(3)
+    x.metric("Recommended amount", money_cr(recommended_amount))
+    y.metric("Sanction amount", money_cr(sanctioned_amount))
+    z.metric("Actual expenditure", money_cr(actual_amount))
+    left,right = st.columns(2)
     with left:
-        st.plotly_chart(
-            px.bar(status, x="Stage", y="Projects", color="Stage",
-                   text="Projects", title="Projects by Stage"),
-            use_container_width=True
-        )
+        counts = df.get("PROJECT_STAGE", pd.Series("Unknown", index=df.index)).value_counts().rename_axis("Stage").reset_index(name="Records")
+        st.plotly_chart(px.pie(counts, names="Stage", values="Records", hole=.5, title="Project lifecycle distribution"), use_container_width=True)
     with right:
-        top = df["CONSTITUENCY"].value_counts().head(10).rename_axis(
-            "Constituency"
-        ).reset_index(name="Projects")
-        st.plotly_chart(
-            px.bar(top, x="Projects", y="Constituency", orientation="h",
-                   title="Top 10 Constituencies"),
-            use_container_width=True
-        )
+        if "CONSTITUENCY" in df:
+            cc = df["CONSTITUENCY"].fillna("Unknown").value_counts().head(12).reset_index()
+            cc.columns=["Constituency","Records"]
+            st.plotly_chart(px.bar(cc, x="Records", y="Constituency", orientation="h", title="Top constituencies by records"), use_container_width=True)
+    st.subheader("Priority review queue")
+    priority = df[df["DELAY_RISK"] | df["ANOMALY_FLAG"]]
+    st.dataframe(project_table(priority), use_container_width=True, hide_index=True)
+    st.caption("Risk and anomaly indicators are transparent rules-based screening; verify source records before action.")
 
-    st.subheader("AI Investigation Snapshot")
-    anomaly_count = int(
-        df["ANOMALY_STATUS"].str.lower().eq("anomaly").sum()
-    )
-    review_count = int(df["REVIEW_REASON"].str.strip().ne("").sum())
-
-    x, y, z = st.columns(3)
-    x.metric("Anomaly Flags", anomaly_count)
-    y.metric("Manual Review Cases", review_count)
-    z.metric("Records", len(df))
-
-    st.info("Anomaly flags are statistical signals and must be verified.")
-
-# =====================================================
-# 2. PROJECT EXPLORER
-# =====================================================
+# ---------------- Original module 2: Project Explorer ----------------
 elif page == "Project Explorer":
     st.title("Project Explorer")
+    q = st.text_input("Search project ID, description, MP or constituency")
+    col1,col2,col3 = st.columns(3)
+    constituencies = ["All"] + sorted(df["CONSTITUENCY"].dropna().astype(str).unique()) if "CONSTITUENCY" in df else ["All"]
+    con_sel = col1.selectbox("Constituency", constituencies)
+    stage_sel = col2.selectbox("Stage", ["All","Recommended","Sanctioned","Completed"])
+    risk_sel = col3.selectbox("Review", ["All","Delay risk","Anomaly flag","No flags"])
+    f = df.copy()
+    if q:
+        cols = [c for c in [id_col,"WORK_DESCRIPTION","MP_NAME","CONSTITUENCY"] if c in f]
+        mask = pd.Series(False,index=f.index)
+        for c in cols: mask |= f[c].astype(str).str.contains(q,case=False,na=False)
+        f=f[mask]
+    if con_sel != "All": f=f[f["CONSTITUENCY"].astype(str)==con_sel]
+    if stage_sel != "All": f=f[f["PROJECT_STAGE"]==stage_sel]
+    if risk_sel=="Delay risk": f=f[f["DELAY_RISK"]]
+    elif risk_sel=="Anomaly flag": f=f[f["ANOMALY_FLAG"]]
+    elif risk_sel=="No flags": f=f[~(f["DELAY_RISK"]|f["ANOMALY_FLAG"])]
+    st.metric("Matching records", f"{len(f):,}")
+    st.dataframe(project_table(f), use_container_width=True, hide_index=True)
+    st.download_button("Download filtered projects CSV", f.to_csv(index=False).encode(), "mplads_filtered_projects.csv","text/csv")
 
-    search = st.text_input("Search by project ID, description or MP name")
-    c1, c2, c3 = st.columns(3)
-
-    constituencies = sorted(df["CONSTITUENCY"].dropna().unique().tolist())
-    with c1:
-        constituency = st.selectbox("Constituency", ["All"] + constituencies)
-    with c2:
-        stage = st.selectbox(
-            "Stage", ["All", "Recommended", "Sanctioned", "Completed"]
-        )
-    with c3:
-        ai_filter = st.selectbox(
-            "AI Status", ["All", "Anomaly", "Normal", "Manual Review"]
-        )
-
-    filtered = df.copy()
-
-    if search:
-        mask = (
-            filtered["WORK_RECOMMENDATION_DTL_ID"].astype(str).str.contains(
-                search, case=False, na=False
-            )
-            | filtered["WORK_DESCRIPTION"].str.contains(
-                search, case=False, na=False
-            )
-            | filtered["MP_NAME"].str.contains(search, case=False, na=False)
-        )
-        filtered = filtered[mask]
-
-    if constituency != "All":
-        filtered = filtered[filtered["CONSTITUENCY"] == constituency]
-    if stage == "Recommended":
-        filtered = filtered[filtered["IS_RECOMMENDED"]]
-    elif stage == "Sanctioned":
-        filtered = filtered[filtered["IS_SANCTIONED"]]
-    elif stage == "Completed":
-        filtered = filtered[filtered["IS_COMPLETED"]]
-
-    if ai_filter == "Anomaly":
-        filtered = filtered[
-            filtered["ANOMALY_STATUS"].str.lower() == "anomaly"
-        ]
-    elif ai_filter == "Normal":
-        filtered = filtered[
-            filtered["ANOMALY_STATUS"].str.lower() == "normal"
-        ]
-    elif ai_filter == "Manual Review":
-        filtered = filtered[filtered["REVIEW_REASON"].str.strip().ne("")]
-
-    st.metric("Matching Projects", len(filtered))
-    safe_table(filtered)
-    csv_download(filtered, "MPLADS_Filtered_Projects.csv",
-                 "Download Filtered Projects")
-
-# =====================================================
-# 3. FINANCIAL INTELLIGENCE
-# =====================================================
+# ---------------- Original module 3: Financial Intelligence ----------------
 elif page == "Financial Intelligence":
     st.title("Financial Intelligence")
+    k1,k2,k3 = st.columns(3)
+    k1.metric("Recommended",money_cr(recommended_amount))
+    k2.metric("Sanctioned",money_cr(sanctioned_amount))
+    k3.metric("Actual expenditure",money_cr(actual_amount))
+    amount_cols=[c for c in ["RECOMMENDED_AMOUNT","SANCTION_AMOUNT","ACTUAL_AMOUNT"] if c in df]
+    if amount_cols:
+        sums=pd.DataFrame({"Financial measure":amount_cols,"Amount (₹ Cr)":[to_num(df[c]).sum()/1e7 for c in amount_cols]})
+        st.plotly_chart(px.bar(sums,x="Financial measure",y="Amount (₹ Cr)",text_auto=".2f",title="Recorded financial amounts"),use_container_width=True)
+    if "WORK_CATEGORY" in df and "SANCTION_AMOUNT" in df:
+        cat=df.groupby("WORK_CATEGORY",dropna=False)["SANCTION_AMOUNT"].sum().reset_index()
+        cat["Sanction (₹ Cr)"]=cat["SANCTION_AMOUNT"]/1e7
+        st.plotly_chart(px.bar(cat.sort_values("Sanction (₹ Cr)",ascending=False).head(15),x="WORK_CATEGORY",y="Sanction (₹ Cr)",title="Sanction amount by work category"),use_container_width=True)
+    st.info("Financial totals are sums of the available lifecycle records. Check for duplicate IDs and overlapping lifecycle records before treating totals as unique-project expenditure.")
 
-    a, b, c = st.columns(3)
-    a.metric("Recommended Amount", money_crore(recommended_amount))
-    b.metric("Sanctioned Amount", money_crore(sanctioned_amount))
-    c.metric("Actual Expenditure", money_crore(actual_amount))
-
-    finance = pd.DataFrame({
-        "Stage": ["Recommended", "Sanctioned", "Actual Expenditure"],
-        "Amount (₹ Crore)": [
-            recommended_amount / 10000000,
-            sanctioned_amount / 10000000,
-            actual_amount / 10000000
-        ]
-    })
-    st.plotly_chart(
-        px.bar(finance, x="Stage", y="Amount (₹ Crore)",
-               color="Stage", text_auto=".2f"),
-        use_container_width=True
-    )
-
-    st.subheader("Completed Project Expenditure")
-    if not completed.empty:
-        view = completed.copy()
-        view["Difference"] = (
-            pd.to_numeric(view["SANCTION_AMOUNT"], errors="coerce").fillna(0)
-            - pd.to_numeric(view["ACTUAL_AMOUNT"], errors="coerce").fillna(0)
-        )
-        safe_table(view, [
-            "WORK_RECOMMENDATION_DTL_ID", "WORK_DESCRIPTION",
-            "CONSTITUENCY", "SANCTION_AMOUNT", "ACTUAL_AMOUNT", "Difference"
-        ])
-    else:
-        st.warning("No completed projects found.")
-
-# =====================================================
-# 4. AI INVESTIGATION
-# =====================================================
+# ---------------- Original module 4: AI Investigation ----------------
 elif page == "AI Investigation":
-    st.title("AI Anomaly Investigation")
+    st.title("AI Investigation & Review")
+    c1,c2,c3=st.columns(3)
+    c1.metric("IQR anomaly flags",int(df["ANOMALY_FLAG"].sum()))
+    c2.metric("Delay screening flags",int(df["DELAY_RISK"].sum()))
+    c3.metric("Total records for review",int((df["ANOMALY_FLAG"]|df["DELAY_RISK"]).sum()))
+    st.caption("These are explainable screening rules, not a trained fraud model or a finding of misconduct.")
+    st.dataframe(df[df["ANOMALY_FLAG"]|df["DELAY_RISK"]][[c for c in [id_col,"WORK_DESCRIPTION","CONSTITUENCY","SANCTION_AMOUNT","RISK_REASON","ANOMALY_REASON"] if c in df]],use_container_width=True,hide_index=True)
 
-    anomaly = df[df["ANOMALY_STATUS"].str.lower() == "anomaly"]
-    normal = df[df["ANOMALY_STATUS"].str.lower() == "normal"]
-    review = df[df["REVIEW_REASON"].str.strip().ne("")]
-
-    a, b, c = st.columns(3)
-    a.metric("Anomaly Predictions", len(anomaly))
-    b.metric("Normal Predictions", len(normal))
-    c.metric("Review Cases", len(review))
-
-    st.warning("Anomaly does not mean fraud. Verify official records.")
-
-    if "ANOMALY_V2" in df.columns:
-        comparison = df[
-            df["ANOMALY_STATUS"].ne("")
-            & df["ANOMALY_V2"].notna()
-            & df["ANOMALY_V2"].astype(str).ne("")
-        ]
-        if len(comparison):
-            agreement = (
-                comparison["ANOMALY_STATUS"].astype(str).str.lower()
-                == comparison["ANOMALY_V2"].astype(str).str.lower()
-            ).mean() * 100
-            st.metric("Model Agreement", f"{agreement:.1f}%")
-
-    st.subheader("Projects Requiring Review")
-    safe_table(review)
-    csv_download(review, "MPLADS_AI_Review.csv", "Download Review Cases")
-
-# =====================================================
-# 5. KARNATAKA INSIGHTS
-# =====================================================
+# ---------------- Original module 5: Karnataka Insights ----------------
 elif page == "Karnataka Insights":
     st.title("Karnataka Development Insights")
+    if "CONSTITUENCY" in df:
+        stats=df.groupby("CONSTITUENCY",dropna=False).agg(Records=(id_col,"count")).reset_index().sort_values("Records",ascending=False)
+        st.dataframe(stats,use_container_width=True,hide_index=True)
+        st.plotly_chart(px.bar(stats.head(20),x="CONSTITUENCY",y="Records",title="Constituency-wise project records"),use_container_width=True)
+    else: st.warning("Constituency column not available.")
+    st.info("A geographic map requires verified latitude/longitude. We do not infer coordinates from constituency names.")
 
-    summary = df.groupby("CONSTITUENCY", dropna=True).agg(
-        Total_Projects=("WORK_RECOMMENDATION_DTL_ID", "count"),
-        Recommended=("IS_RECOMMENDED", "sum"),
-        Sanctioned=("IS_SANCTIONED", "sum"),
-        Completed=("IS_COMPLETED", "sum")
-    ).reset_index()
-
-    summary["Completion Share (%)"] = (
-        summary["Completed"]
-        / summary["Sanctioned"].replace(0, np.nan) * 100
-    )
-
-    st.plotly_chart(
-        px.bar(summary.sort_values("Total_Projects", ascending=False),
-               x="CONSTITUENCY", y="Total_Projects",
-               hover_data=["Recommended", "Sanctioned", "Completed"]),
-        use_container_width=True
-    )
-    safe_table(summary.sort_values("Total_Projects", ascending=False))
-    st.caption(
-        "Completion share is a record ratio, not an on-time completion rate."
-    )
-
-# =====================================================
-# 6. REPORTS CENTRE
-# =====================================================
+# ---------------- Original module 6: Reports Centre ----------------
 elif page == "Reports Centre":
     st.title("Reports Centre")
-    csv_download(df, "MPLADS_All_Projects.csv", "Download All Projects")
+    st.write("Export current project dataset and screening queue.")
+    st.download_button("Download full monitoring dataset (CSV)",df.to_csv(index=False).encode(),"mplads_monitoring_dataset.csv","text/csv")
+    st.download_button("Download review queue (CSV)",df[df["ANOMALY_FLAG"]|df["DELAY_RISK"]].to_csv(index=False).encode(),"mplads_review_queue.csv","text/csv")
+    pdf=make_pdf_report("MPLADS Monitoring Summary",
+        [f"Generated: {datetime.now().strftime('%d %b %Y %H:%M')}",f"Project records: {len(df):,}",f"Sanctioned records: {sanctioned_count:,}",f"Completed records: {completed_count:,}",f"Delay screening flags: {int(df['DELAY_RISK'].sum()):,}",f"Anomaly screening flags: {int(df['ANOMALY_FLAG'].sum()):,}"],
+        project_table(df,35))
+    if pdf: st.download_button("Download PDF summary",pdf.getvalue(),"mplads_summary.pdf","application/pdf")
+    else: st.warning("PDF library unavailable. CSV exports remain available.")
 
-    report = df.groupby("CONSTITUENCY", dropna=True).agg(
-        Total_Projects=("WORK_RECOMMENDATION_DTL_ID", "count"),
-        Recommended=("IS_RECOMMENDED", "sum"),
-        Sanctioned=("IS_SANCTIONED", "sum"),
-        Completed=("IS_COMPLETED", "sum")
-    ).reset_index()
-    csv_download(report, "MPLADS_Constituency_Summary.csv",
-                 "Download Constituency Summary")
+# ---------------- New 1: AI progress detection ----------------
+elif page == "1. AI Progress Detection":
+    st.title("1. AI Progress Detection")
+    st.info("For a defensible demo, progress is recorded from dated field inspections. Image-only progress percentages are not invented.")
+    choices=df[id_col].astype(str).drop_duplicates().head(2000).tolist()
+    pid=st.selectbox("Select project ID",choices)
+    progress=st.slider("Verified physical progress (%)",0,100,0,5)
+    notes=st.text_area("Inspection notes / evidence")
+    photo=st.file_uploader("Optional inspection photograph",type=["jpg","jpeg","png"])
+    if st.button("Save progress inspection",type="primary"):
+        h=hashlib.sha256(photo.getvalue()).hexdigest() if photo else ""
+        with sqlite3.connect(DB_PATH) as con:
+            con.execute("INSERT INTO inspections(created_at,project_id,progress,notes,photo_hash) VALUES(?,?,?,?,?)",
+                        (datetime.now().isoformat(timespec="seconds"),pid,progress,notes,h))
+        st.success("Inspection saved.")
+    with sqlite3.connect(DB_PATH) as con: hist=pd.read_sql_query("SELECT * FROM inspections WHERE project_id=? ORDER BY created_at",(con),params=(pid,))
+    if not hist.empty:
+        st.plotly_chart(px.line(hist,x="created_at",y="progress",markers=True,title="Recorded inspection progress history"),use_container_width=True)
+        st.dataframe(hist,use_container_width=True,hide_index=True)
+    else: st.caption("No inspection history recorded for this project yet.")
 
-    review = df[df["REVIEW_REASON"].str.strip().ne("")]
-    csv_download(review, "MPLADS_AI_Review_Cases.csv",
-                 "Download AI Review Cases")
+# ---------------- New 2: Image comparison ----------------
+elif page == "2. Image Comparison":
+    st.title("2. Before / After Image Comparison")
+    before=st.file_uploader("Earlier site photograph",type=["jpg","jpeg","png"],key="before")
+    after=st.file_uploader("Later site photograph",type=["jpg","jpeg","png"],key="after")
+    if before and after:
+        im1=Image.open(before).convert("RGB"); im2=Image.open(after).convert("RGB")
+        a,b=st.columns(2); a.image(im1,caption="Earlier image",use_container_width=True); b.image(im2,caption="Later image",use_container_width=True)
+        st.caption("Images are resized for a simple pixel-level comparison. This does not establish construction progress.")
+        size=(256,256); x=im1.resize(size); y=im2.resize(size)
+        diff=ImageChops.difference(x,y)
+        score=sum(ImageStat.Stat(diff).mean)/3
+        st.metric("Average pixel difference (0–255)",f"{score:.1f}")
+        st.image(diff,caption="Visual difference heatmap (brighter = more pixel difference)",use_container_width=True)
+        st.info("Lighting, camera angle and weather can change this score. A human reviewer must assess actual work progress.")
 
-# =====================================================
-# 7. AI PROGRESS DETECTION
-# =====================================================
-elif page == "AI Progress Detection":
-    st.title("Project Progress Inspection")
-    st.caption("Record inspection observations. This is a manual progress log.")
+# ---------------- New 3: Quality screening ----------------
+elif page == "3. Quality Screening":
+    st.title("3. Construction Image Quality Screening")
+    st.warning("This first version checks image clarity and visual texture only. It is NOT a trained crack/structural-defect detector.")
+    img=st.file_uploader("Upload construction photograph",type=["jpg","jpeg","png"])
+    if img:
+        im=Image.open(img).convert("L")
+        st.image(img,caption="Uploaded inspection image",use_container_width=True)
+        import numpy as np
+        arr=np.asarray(im.resize((256,256)),dtype="float32")
+        sharp=float(np.var(np.diff(arr,axis=0))+np.var(np.diff(arr,axis=1)))
+        st.metric("Image sharpness indicator",f"{sharp:.1f}")
+        if sharp < 150: st.warning("Image may be blurry or lack detail. Capture a clearer photograph.")
+        else: st.success("Image has measurable detail. This does not certify construction quality.")
+        st.text_area("Reviewer defect observations",placeholder="Record visible cracks, damage, incomplete work or other concerns.")
 
-    project_id = st.text_input("Project ID")
-    progress = st.slider("Observed completion percentage", 0, 100, 0)
-    notes = st.text_area("Inspection observations")
+# ---------------- New 4: GPS verification ----------------
+elif page == "4. GPS Verification":
+    st.title("4. GPS Location Verification")
+    st.caption("Enter registered project coordinates and photo/device coordinates. The tool calculates distance.")
+    c1,c2=st.columns(2)
+    with c1:
+        st.subheader("Registered project location")
+        lat1=st.number_input("Project latitude",min_value=-90.0,max_value=90.0,value=12.9716,format="%.6f")
+        lon1=st.number_input("Project longitude",min_value=-180.0,max_value=180.0,value=77.5946,format="%.6f")
+    with c2:
+        st.subheader("Photograph / field location")
+        lat2=st.number_input("Photo latitude",min_value=-90.0,max_value=90.0,value=12.9716,format="%.6f")
+        lon2=st.number_input("Photo longitude",min_value=-180.0,max_value=180.0,value=77.5946,format="%.6f")
+    threshold=st.slider("Allowed distance (metres)",25,2000,250)
+    rad=6371000
+    p1,p2=math.radians(lat1),math.radians(lat2)
+    dp=math.radians(lat2-lat1); dl=math.radians(lon2-lon1)
+    aa=math.sin(dp/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+    distance=2*rad*math.asin(math.sqrt(aa))
+    st.metric("Distance between coordinates",f"{distance:.1f} m")
+    if distance<=threshold: st.success("Within configured distance threshold.")
+    else: st.error("Outside configured distance threshold. Manual verification required.")
+    st.caption("This verifies only the coordinates entered, not their authenticity. EXIF metadata can be missing or altered.")
 
-    if st.button("Save Progress Observation"):
-        if project_id.strip():
-            st.session_state.setdefault("progress_logs", [])
-            st.session_state.progress_logs.append({
-                "Project ID": project_id,
-                "Progress (%)": progress,
-                "Notes": notes,
-                "Date": datetime.now().strftime("%Y-%m-%d %H:%M")
-            })
-            st.success("Progress observation saved for this session.")
+# ---------------- New 5: Karnataka district-wise map ----------------
+elif page == "5. GIS Project Map":
+    st.title("5. Karnataka District-wise Project Map")
+    st.markdown("Explore project distribution across Karnataka. This view uses district names, not guessed GPS coordinates.")
+
+    # Find a district field if the source export already contains one.
+    district_candidates = ["DISTRICT", "DISTRICT_NAME", "DISTRICTNAME", "DISTRICT_NM", "WORK_DISTRICT"]
+    district_col = next((c for c in district_candidates if c in df.columns), None)
+
+    # Allow a verified project-ID-to-district lookup file to enrich the main dataset.
+    st.caption("If your project CSV has no district field, upload a verified mapping file containing WORK_RECOMMENDATION_DTL_ID and DISTRICT.")
+    district_upload = st.file_uploader("Upload verified project-to-district CSV (optional)", type="csv", key="district_mapping_upload")
+    map_df = df.copy()
+    if district_upload is not None:
+        try:
+            district_lookup = pd.read_csv(district_upload)
+            required_map_cols = {"WORK_RECOMMENDATION_DTL_ID", "DISTRICT"}
+            if required_map_cols.issubset(district_lookup.columns) and "WORK_RECOMMENDATION_DTL_ID" in map_df.columns:
+                district_lookup = district_lookup[["WORK_RECOMMENDATION_DTL_ID", "DISTRICT"]].copy()
+                district_lookup["WORK_RECOMMENDATION_DTL_ID"] = normalise_id(district_lookup["WORK_RECOMMENDATION_DTL_ID"])
+                map_df["WORK_RECOMMENDATION_DTL_ID"] = normalise_id(map_df["WORK_RECOMMENDATION_DTL_ID"])
+                map_df = map_df.drop(columns=["DISTRICT"], errors="ignore").merge(district_lookup.drop_duplicates("WORK_RECOMMENDATION_DTL_ID"), on="WORK_RECOMMENDATION_DTL_ID", how="left")
+                district_col = "DISTRICT"
+                st.success("District mapping loaded for this session.")
+            else:
+                st.error("Mapping CSV must contain WORK_RECOMMENDATION_DTL_ID and DISTRICT columns.")
+        except Exception as e:
+            st.error(f"Could not read district mapping CSV: {e}")
+
+    if district_col:
+        map_df[district_col] = map_df[district_col].astype(str).str.strip()
+        map_df = map_df[map_df[district_col].notna() & map_df[district_col].ne("") & map_df[district_col].str.lower().ne("nan")]
+        if not map_df.empty:
+            district_summary = map_df.groupby(district_col).agg(
+                TOTAL_PROJECTS=(id_col, "nunique"),
+                RECOMMENDED=("IS_RECOMMENDED", "sum"),
+                SANCTIONED=("IS_SANCTIONED", "sum"),
+                COMPLETED=("IS_COMPLETED", "sum"),
+                SANCTION_AMOUNT=("SANCTION_AMOUNT", "sum"),
+                ACTUAL_AMOUNT=("ACTUAL_AMOUNT", "sum")
+            ).reset_index().sort_values("TOTAL_PROJECTS", ascending=False)
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Districts represented", district_summary[district_col].nunique())
+            c2.metric("Projects with district", f"{district_summary['TOTAL_PROJECTS'].sum():,}")
+            c3.metric("Completed projects", f"{district_summary['COMPLETED'].sum():,}")
+            st.subheader("District-wise project distribution")
+            st.plotly_chart(px.bar(district_summary, x=district_col, y="TOTAL_PROJECTS", color="TOTAL_PROJECTS", text_auto=True, title="Projects by district"), use_container_width=True)
+            st.subheader("Lifecycle status by district")
+            lifecycle = district_summary.melt(id_vars=district_col, value_vars=["RECOMMENDED", "SANCTIONED", "COMPLETED"], var_name="PROJECT_STAGE", value_name="PROJECTS")
+            st.plotly_chart(px.bar(lifecycle, x=district_col, y="PROJECTS", color="PROJECT_STAGE", barmode="group", title="Recommended · Sanctioned · Completed"), use_container_width=True)
+            st.dataframe(district_summary, use_container_width=True, hide_index=True)
+            st.download_button("Download district-wise summary", district_summary.to_csv(index=False).encode("utf-8"), "mplads_district_summary.csv", "text/csv")
         else:
-            st.error("Enter a project ID.")
-
-    if st.session_state.get("progress_logs"):
-        safe_table(pd.DataFrame(st.session_state.progress_logs))
-
-# =====================================================
-# 8. IMAGE COMPARISON
-# =====================================================
-elif page == "Image Comparison":
-    st.title("Project Image Comparison")
-    st.caption("Upload before and after images for a basic visual difference check.")
-
-    before_file = st.file_uploader("Before image", type=["png", "jpg", "jpeg"])
-    after_file = st.file_uploader("After image", type=["png", "jpg", "jpeg"])
-
-    if before_file and after_file:
-        before = Image.open(before_file).convert("RGB")
-        after = Image.open(after_file).convert("RGB")
-
-        left, right = st.columns(2)
-        left.image(before, caption="Before", use_container_width=True)
-        right.image(after, caption="After", use_container_width=True)
-
-        if st.button("Compare Images"):
-            after_resized = after.resize(before.size)
-            a = np.asarray(before, dtype=np.float32)
-            b = np.asarray(after_resized, dtype=np.float32)
-            difference = float(np.mean(np.abs(a - b)) / 255 * 100)
-            st.metric("Average Pixel Difference", f"{difference:.2f}%")
-            st.info(
-                "This is a pixel-difference measurement only. It does not "
-                "confirm construction progress, authenticity or project quality."
-            )
-
-# =====================================================
-# 9. QUALITY SCREENING
-# =====================================================
-elif page == "Quality Screening":
-    st.title("Image Quality Screening")
-    st.caption("Basic image clarity check, not engineering quality certification.")
-
-    uploaded = st.file_uploader(
-        "Upload project photograph", type=["png", "jpg", "jpeg"]
-    )
-    if uploaded:
-        image = Image.open(uploaded).convert("L")
-        st.image(image, caption="Uploaded photograph", use_container_width=True)
-        arr = np.asarray(image, dtype=np.float32)
-        sharpness = float(
-            np.var(
-                arr[:-2, :-2] - arr[2:, 2:]
-            )
-        ) if arr.shape[0] > 2 and arr.shape[1] > 2 else 0
-
-        st.metric("Image Sharpness Indicator", f"{sharpness:.2f}")
-        st.caption(
-            "A low indicator may mean the image is blurred. It does not "
-            "measure construction quality."
-        )
-
-# =====================================================
-# 10. GPS VERIFICATION
-# =====================================================
-elif page == "GPS Verification":
-    st.title("GPS Coordinate Verification")
-    st.caption("Enter reported and reference coordinates to calculate distance.")
-
-    a, b = st.columns(2)
-    with a:
-        lat1 = st.number_input("Reported latitude", value=12.9716, format="%.6f")
-        lon1 = st.number_input("Reported longitude", value=77.5946, format="%.6f")
-    with b:
-        lat2 = st.number_input("Reference latitude", value=12.9716, format="%.6f")
-        lon2 = st.number_input("Reference longitude", value=77.5946, format="%.6f")
-
-    if st.button("Calculate GPS Distance"):
-        valid = (
-            -90 <= lat1 <= 90 and -90 <= lat2 <= 90
-            and -180 <= lon1 <= 180 and -180 <= lon2 <= 180
-        )
-        if valid:
-            p1, p2 = np.radians(lat1), np.radians(lat2)
-            dlat = np.radians(lat2 - lat1)
-            dlon = np.radians(lon2 - lon1)
-            h = (
-                np.sin(dlat / 2) ** 2
-                + np.cos(p1) * np.cos(p2) * np.sin(dlon / 2) ** 2
-            )
-            distance = 6371000 * 2 * np.arcsin(np.sqrt(h))
-            st.metric("Distance", f"{distance:.2f} metres")
-        else:
-            st.error("Enter valid latitude and longitude values.")
-
-# =====================================================
-# 11. GIS PROJECT MAP
-# =====================================================
-elif page == "GIS Project Map":
-    st.title("GIS Project Map")
-
-    if {"LATITUDE", "LONGITUDE"}.issubset(df.columns):
-        mapped = df.dropna(subset=["LATITUDE", "LONGITUDE"]).copy()
-        mapped = mapped[
-            mapped["LATITUDE"].between(-90, 90)
-            & mapped["LONGITUDE"].between(-180, 180)
-        ]
-        if not mapped.empty:
-            st.map(mapped.rename(
-                columns={"LATITUDE": "lat", "LONGITUDE": "lon"}
-            )[["lat", "lon"]])
-            safe_table(mapped, [
-                "WORK_RECOMMENDATION_DTL_ID", "WORK_DESCRIPTION",
-                "CONSTITUENCY", "LATITUDE", "LONGITUDE"
-            ])
-        else:
-            st.warning("No valid project coordinates are available.")
+            st.warning("A district column is present, but no usable district values were found.")
     else:
-        st.warning(
-            "Your current dataset has no LATITUDE and LONGITUDE columns. "
-            "Upload verified project coordinates to enable mapping."
-        )
+        st.warning("The current MPLADS exports do not contain a DISTRICT column. A district map cannot be calculated accurately from constituency or agency names alone.")
+        st.info("Upload a verified CSV with two columns: WORK_RECOMMENDATION_DTL_ID and DISTRICT. The dashboard will then calculate district-wise project totals and lifecycle status automatically.")
+        constituency_col = next((c for c in ["CONSTITUENCY", "HOUSE_OF_PARLIAMENT"] if c in df.columns), None)
+        if constituency_col:
+            st.subheader("Available location breakdown (constituency-wise, not district-wise)")
+            constituency_summary = df.groupby(constituency_col)[id_col].nunique().reset_index(name="PROJECTS").sort_values("PROJECTS", ascending=False).head(25)
+            st.plotly_chart(px.bar(constituency_summary, x=constituency_col, y="PROJECTS", title="Top constituencies by project count"), use_container_width=True)
+            st.dataframe(constituency_summary, use_container_width=True, hide_index=True)
 
-# =====================================================
-# 12. DELAY RISK PREDICTION
-# =====================================================
-elif page == "Delay Risk Prediction":
-    st.title("Project Delay Risk Screening")
+# ---------------- New 6: Delay risk ----------------
+elif page == "6. Delay Risk Prediction":
+    st.title("6. Delay Risk Screening")
+    st.info("This is a transparent rule-based risk screen, not a trained predictive model. Reliable prediction needs planned completion dates and historical progress.")
+    st.metric("Records flagged by current rules",int(df["DELAY_RISK"].sum()))
+    risk=df[df["DELAY_RISK"]]
+    st.dataframe(project_table(risk),use_container_width=True,hide_index=True)
+    st.download_button("Download delay review queue",risk.to_csv(index=False).encode(),"mplads_delay_review.csv","text/csv")
 
-    date_col = first_existing(df.columns, [
-        "SANCTION_DATE", "WORK_SANCTION_DATE", "DATE_OF_SANCTION"
-    ])
-    completion_date_col = first_existing(df.columns, [
-        "COMPLETION_DATE", "WORK_COMPLETION_DATE", "DATE_OF_COMPLETION"
-    ])
+# ---------------- New 7: Budget ----------------
+elif page == "7. Budget Utilization":
+    st.title("7. Budget Utilization Monitoring")
+    c1,c2,c3=st.columns(3)
+    c1.metric("Recommended",money_cr(recommended_amount))
+    c2.metric("Sanctioned",money_cr(sanctioned_amount))
+    c3.metric("Actual",money_cr(actual_amount))
+    if "SANCTION_AMOUNT" in df and "ACTUAL_AMOUNT" in df:
+        bdf=df.copy()
+        bdf["SANCTION_AMOUNT"]=to_num(bdf["SANCTION_AMOUNT"]); bdf["ACTUAL_AMOUNT"]=to_num(bdf["ACTUAL_AMOUNT"])
+        bdf["UTILIZATION_PCT"]=bdf.apply(lambda r: (r["ACTUAL_AMOUNT"]/r["SANCTION_AMOUNT"]*100) if r["SANCTION_AMOUNT"]>0 else None,axis=1)
+        st.plotly_chart(px.histogram(bdf.dropna(subset=["UTILIZATION_PCT"]),x="UTILIZATION_PCT",nbins=30,title="Actual amount / sanction amount (%)"),use_container_width=True)
+        st.dataframe(project_table(bdf.sort_values("UTILIZATION_PCT",ascending=False)),use_container_width=True,hide_index=True)
+    st.caption("Utilization is calculated only where both amounts are present and positive. It is not proof of fund release or payment.")
 
-    if date_col:
-        dates = pd.to_datetime(df[date_col], errors="coerce")
-        today = pd.Timestamp.today().normalize()
-        result = df.copy()
-        result["Sanction Date Parsed"] = dates
-        result["Days Since Sanction"] = (today - dates).dt.days
-        result["Delay Screening"] = np.where(
-            result["IS_COMPLETED"], "Completed",
-            np.where(
-                result["Days Since Sanction"] > 365,
-                "Long pending - review",
-                "No date-based flag"
-            )
-        )
-        safe_table(result, [
-            "WORK_RECOMMENDATION_DTL_ID", "WORK_DESCRIPTION",
-            "CONSTITUENCY", date_col, "Days Since Sanction", "Delay Screening"
-        ])
-        st.caption(
-            "This is a simple age-based screening rule, not a trained delay model."
-        )
-    else:
-        st.warning(
-            "No sanction date column was found. Add verified sanction dates "
-            "to enable date-based delay screening."
-        )
-
-# =====================================================
-# 13. BUDGET UTILIZATION
-# =====================================================
-elif page == "Budget Utilization":
-    st.title("Budget Utilization Analysis")
-
-    budget_col = first_existing(df.columns, [
-        "SANCTION_AMOUNT", "RECOMMENDED_AMOUNT"
-    ])
-    expenditure_col = "ACTUAL_AMOUNT"
-
-    if budget_col:
-        budget = pd.to_numeric(df[budget_col], errors="coerce").fillna(0).sum()
-        expenditure = safe_sum(df, expenditure_col)
-        utilization = expenditure / budget * 100 if budget > 0 else 0
-
-        a, b, c = st.columns(3)
-        a.metric("Budget / Sanction", money_crore(budget))
-        b.metric("Recorded Expenditure", money_crore(expenditure))
-        c.metric("Utilization", f"{utilization:.2f}%")
-
-        st.progress(min(max(utilization / 100, 0.0), 1.0))
-        st.caption(
-            "Calculated from available dataset totals. Interpret only after "
-            "confirming that budget and expenditure refer to comparable records."
-        )
-    else:
-        st.warning("No budget amount column is available.")
-
-# =====================================================
-# 14. AI DATA ASSISTANT
-# =====================================================
-elif page == "AI Data Assistant":
-    st.title("MPLADS Data Assistant")
-    question = st.text_input(
-        "Ask about the dataset",
-        placeholder="Example: How many projects are completed?"
-    )
-
+# ---------------- New 8: chatbot/data assistant ----------------
+elif page == "8. AI Data Assistant":
+    st.title("8. MPLADS Data Assistant")
+    question=st.text_input("Ask about the loaded dataset",placeholder="Example: Which constituency has the most projects?")
     if question:
-        q = question.lower()
-        if "completed" in q:
-            st.write(f"Completed project records: **{len(completed):,}**")
+        q=question.lower()
+        if "delay" in q or "risk" in q:
+            st.write(f"Current delay screening flags: **{int(df['DELAY_RISK'].sum()):,}**")
+            st.dataframe(project_table(df[df["DELAY_RISK"]].head(20)),use_container_width=True,hide_index=True)
+        elif "anomal" in q or "fraud" in q:
+            st.write(f"Records flagged for anomaly review: **{int(df['ANOMALY_FLAG'].sum()):,}**. Flags are not proof of fraud.")
+            st.dataframe(project_table(df[df["ANOMALY_FLAG"]].head(20)),use_container_width=True,hide_index=True)
+        elif "complete" in q:
+            st.write(f"Completed records: **{completed_count:,}**")
         elif "sanction" in q:
-            st.write(f"Sanctioned project records: **{len(sanctioned):,}**")
-        elif "recommend" in q:
-            st.write(f"Recommended project records: **{len(recommended):,}**")
-        elif "constituenc" in q:
-            st.write(
-                f"Number of constituencies: **{df['CONSTITUENCY'].nunique():,}**"
-            )
-        elif "anomal" in q or "flag" in q:
-            count = int(
-                df["ANOMALY_STATUS"].str.lower().eq("anomaly").sum()
-            )
-            st.write(f"Existing anomaly flags: **{count:,}**")
-        elif "amount" in q or "expenditure" in q or "financial" in q:
-            st.write(f"Recommended: **{money_crore(recommended_amount)}**")
-            st.write(f"Sanctioned: **{money_crore(sanctioned_amount)}**")
-            st.write(f"Actual expenditure: **{money_crore(actual_amount)}**")
+            st.write(f"Sanctioned records: **{sanctioned_count:,}**; total recorded sanction amount: **{money_cr(sanctioned_amount)}**")
+        elif "budget" in q or "amount" in q or "fund" in q:
+            st.write(f"Recommended: {money_cr(recommended_amount)} · Sanctioned: {money_cr(sanctioned_amount)} · Actual amount recorded: {money_cr(actual_amount)}")
+        elif "constituency" in q and "CONSTITUENCY" in df:
+            top=df["CONSTITUENCY"].value_counts().head(10).rename_axis("Constituency").reset_index(name="Records")
+            st.dataframe(top,use_container_width=True,hide_index=True)
+        elif "how many" in q or "total" in q or "project" in q:
+            st.write(f"Loaded project records: **{len(df):,}**")
+            st.write("Use Project Explorer to filter by project ID, constituency, stage and review flag.")
         else:
-            st.info(
-                "I can answer basic questions about completed, sanctioned, "
-                "recommended projects, constituencies, anomaly flags and amounts."
-            )
+            st.info("I can answer dataset questions about project counts, completion, sanctions, budget, constituencies, delay flags and anomaly flags. This demo assistant uses local data rules, not an external generative AI service.")
 
-    st.caption(
-        "This is a rule-based dataset assistant, not a connected large language model."
-    )
+# ---------------- New 9: automated reports ----------------
+elif page == "9. Automated Reports":
+    st.title("9. Automated Project Reports")
+    sel=df.copy()
+    if "CONSTITUENCY" in df:
+        con=st.selectbox("Report constituency",["All"]+sorted(df["CONSTITUENCY"].dropna().astype(str).unique()))
+        if con!="All": sel=sel[sel["CONSTITUENCY"].astype(str)==con]
+    st.write(f"Report scope: **{len(sel):,} records**")
+    cols=[c for c in [id_col,"WORK_DESCRIPTION","CONSTITUENCY","MP_NAME","PROJECT_STAGE","SANCTION_AMOUNT","ACTUAL_AMOUNT","RISK_REASON"] if c in sel]
+    st.download_button("Generate constituency/project CSV report",sel[cols].to_csv(index=False).encode(),"mplads_project_report.csv","text/csv")
+    pdf=make_pdf_report("MPLADS Project Report",[f"Generated: {datetime.now()}",f"Records in scope: {len(sel)}",f"Completed records: {int(getcol(sel,'IS_COMPLETED',False).fillna(False).astype(bool).sum())}"],sel[cols])
+    if pdf: st.download_button("Generate PDF report",pdf.getvalue(),"mplads_project_report.pdf","application/pdf")
 
-# =====================================================
-# 15. AUTOMATED REPORTS
-# =====================================================
-elif page == "Automated Reports":
-    st.title("Automated Report Generator")
+# ---------------- New 10: anomaly screening ----------------
+elif page == "10. Fraud & Anomaly Screening":
+    st.title("10. Fraud & Anomaly Screening")
+    st.warning("Automated flags identify records for human review only. They do not establish fraud, corruption or misconduct.")
+    st.metric("Anomaly-screened records",int(df["ANOMALY_FLAG"].sum()))
+    st.dataframe(df[df["ANOMALY_FLAG"]][[c for c in [id_col,"WORK_DESCRIPTION","CONSTITUENCY","SANCTION_AMOUNT","ANOMALY_REASON"] if c in df]],use_container_width=True,hide_index=True)
+    st.download_button("Export anomaly review queue",df[df["ANOMALY_FLAG"]].to_csv(index=False).encode(),"mplads_anomaly_review.csv","text/csv")
 
-    constituency = st.selectbox(
-        "Choose constituency",
-        ["All"] + sorted(df["CONSTITUENCY"].dropna().unique().tolist())
-    )
-    report = df.copy()
-    if constituency != "All":
-        report = report[report["CONSTITUENCY"] == constituency]
-
-    st.metric("Records in report", len(report))
-    safe_table(report.head(100))
-    csv_download(report, "MPLADS_Automated_Report.csv", "Download Report CSV")
-
-    report_text = (
-        "KARNATAKA MPLADS REPORT\n"
-        f"Generated: {datetime.now()}\n"
-        f"Constituency: {constituency}\n"
-        f"Total records: {len(report)}\n"
-        f"Recommended: {int(report['IS_RECOMMENDED'].sum())}\n"
-        f"Sanctioned: {int(report['IS_SANCTIONED'].sum())}\n"
-        f"Completed: {int(report['IS_COMPLETED'].sum())}\n"
-    )
-    st.download_button(
-        "Download Summary TXT",
-        report_text,
-        "MPLADS_Report_Summary.txt",
-        "text/plain"
-    )
-
-# =====================================================
-# 16. FRAUD & ANOMALY SCREENING
-# =====================================================
-elif page == "Fraud & Anomaly Screening":
-    st.title("Financial Anomaly Screening")
-    st.warning(
-        "This tool identifies unusual numerical patterns only. It cannot "
-        "determine fraud, corruption or misconduct."
-    )
-
-    from sklearn.ensemble import IsolationForest
-
-    features = ["RECOMMENDED_AMOUNT", "SANCTION_AMOUNT", "ACTUAL_AMOUNT"]
-    available = [c for c in features if c in df.columns]
-
-    if len(available) >= 2 and len(df) >= 10:
-        model_data = df[available].apply(
-            pd.to_numeric, errors="coerce"
-        ).replace([np.inf, -np.inf], np.nan)
-        valid_rows = model_data.dropna()
-
-        if len(valid_rows) >= 10:
-            contamination = st.slider(
-                "Expected unusual-record proportion",
-                min_value=0.01, max_value=0.20, value=0.05, step=0.01
-            )
-            if st.button("Run Anomaly Screening"):
-                model = IsolationForest(
-                    contamination=contamination,
-                    random_state=42
-                )
-                predictions = model.fit_predict(valid_rows)
-                result = df.loc[valid_rows.index].copy()
-                result["SCREENING_RESULT"] = np.where(
-                    predictions == -1, "Review", "No statistical flag"
-                )
-                result["ANOMALY_SCORE"] = -model.decision_function(valid_rows)
-                flagged = result[
-                    result["SCREENING_RESULT"] == "Review"
-                ].sort_values("ANOMALY_SCORE", ascending=False)
-
-                st.metric("Records flagged for review", len(flagged))
-                safe_table(flagged)
-                csv_download(
-                    flagged, "MPLADS_Statistical_Review.csv",
-                    "Download Flagged Records"
-                )
+# ---------------- New 11: citizen feedback ----------------
+elif page == "11. Citizen Feedback":
+    st.title("11. Citizen Feedback & Complaints")
+    st.caption("Demonstration feedback form. For public deployment, add authentication, privacy notice, spam protection and secure hosting.")
+    with st.form("feedback_form"):
+        pid=st.text_input("Project ID / recommendation ID")
+        constituency=st.text_input("Constituency")
+        category=st.selectbox("Issue category",["Incomplete work","Quality concern","Project not found","Safety concern","Other"])
+        desc=st.text_area("Describe the issue",max_chars=2000)
+        contact=st.text_input("Contact (optional)")
+        submitted=st.form_submit_button("Submit feedback")
+    if submitted:
+        if not pid.strip() or not desc.strip(): st.error("Project ID and issue description are required.")
         else:
-            st.warning("Not enough complete financial records to run screening.")
+            with sqlite3.connect(DB_PATH) as con:
+                con.execute("INSERT INTO feedback(created_at,project_id,constituency,category,description,contact) VALUES(?,?,?,?,?,?)",
+                            (datetime.now().isoformat(timespec="seconds"),pid,constituency,category,desc,contact))
+            st.success("Feedback recorded in the local application database.")
+    with sqlite3.connect(DB_PATH) as con: fb=pd.read_sql_query("SELECT id,created_at,project_id,constituency,category,description,status FROM feedback ORDER BY id DESC",con)
+    st.subheader("Submitted feedback")
+    st.dataframe(fb,use_container_width=True,hide_index=True)
+    if not fb.empty:
+        chosen=st.selectbox("Update complaint status",fb["id"].tolist())
+        new_status=st.selectbox("New status",["Submitted","Under Review","Resolved","Closed"])
+        if st.button("Update status"):
+            with sqlite3.connect(DB_PATH) as con: con.execute("UPDATE feedback SET status=? WHERE id=?",(new_status,int(chosen)))
+            st.success("Status updated. Refresh the page to view the change.")
+
+# ---------------- New 12: alerts ----------------
+elif page == "12. Smart Alerts":
+    st.title("12. Smart Alerts & Notifications")
+    st.caption("Create review alerts from transparent screening results. External email/SMS delivery is not configured in this demo.")
+    candidates=df[df["DELAY_RISK"]|df["ANOMALY_FLAG"]]
+    st.metric("Potential alert candidates",len(candidates))
+    if st.button("Create alerts for current review queue",type="primary"):
+        for _,r in candidates.head(500).iterrows():
+            reasons="; ".join([str(r.get("RISK_REASON","")).strip(),str(r.get("ANOMALY_REASON","")).strip()]).strip("; ")
+            save_alert(r[id_col],"Automated review","Medium",reasons or "Requires manual review")
+        st.success(f"Created alerts for up to {min(len(candidates),500)} records.")
+    with sqlite3.connect(DB_PATH) as con:
+        alerts=pd.read_sql_query("SELECT * FROM alerts ORDER BY id DESC LIMIT 500",con)
+    st.dataframe(alerts,use_container_width=True,hide_index=True)
+    if not alerts.empty:
+        alert_id=st.selectbox("Acknowledge alert ID",alerts["id"].tolist())
+        if st.button("Acknowledge selected alert"):
+            with sqlite3.connect(DB_PATH) as con: con.execute("UPDATE alerts SET acknowledged=1 WHERE id=?",(int(alert_id),))
+            st.success("Alert acknowledged. Refresh to update the table.")
+
+# ---------------- New 13: Explainable AI risk engine ----------------
+elif page == "13. Explainable AI Risk Engine":
+    st.title("13. Explainable AI Risk Engine")
+    st.caption("Unsupervised Isolation Forest + transparent cost, duplicate, utilization and delay indicators. A risk score prioritises human review; it is not a finding of fraud.")
+    ml_on = bool(df.attrs.get("ml_model_used", False))
+    if ml_on:
+        st.success("Isolation Forest model executed on the currently loaded dataset.")
     else:
-        st.warning("At least two financial columns and ten records are required.")
+        st.warning("Isolation Forest could not run in this environment or the dataset lacked sufficient numeric variation. Transparent evidence checks remain active.")
+    high = int((df["RISK_LEVEL"] == "High").sum())
+    medium = int((df["RISK_LEVEL"] == "Medium").sum())
+    low = int((df["RISK_LEVEL"] == "Low").sum())
+    c1,c2,c3,c4 = st.columns(4)
+    c1.metric("High risk", f"{high:,}")
+    c2.metric("Medium risk", f"{medium:,}")
+    c3.metric("Low risk", f"{low:,}")
+    c4.metric("ML flagged", f"{int(df['ML_ANOMALY_FLAG'].sum()):,}")
+    st.plotly_chart(px.histogram(df, x="RISK_SCORE", color="RISK_LEVEL", nbins=20, title="Explainable risk score distribution"), use_container_width=True)
+    risk_filter = st.selectbox("Risk level", ["All", "High", "Medium", "Low"])
+    view = df if risk_filter == "All" else df[df["RISK_LEVEL"] == risk_filter]
+    show_cols = [c for c in [id_col, "WORK_DESCRIPTION", "CONSTITUENCY", "PROJECT_STAGE", "RISK_SCORE", "RISK_LEVEL", "RISK_EVIDENCE", "ML_ANOMALY_SCORE"] if c in view]
+    st.dataframe(view[show_cols].sort_values("RISK_SCORE", ascending=False), use_container_width=True, hide_index=True)
+    st.download_button("Download risk-ranked project review CSV", view.sort_values("RISK_SCORE", ascending=False).to_csv(index=False).encode("utf-8"), "mplads_risk_ranked_review.csv", "text/csv")
 
-# =====================================================
-# 17. CITIZEN FEEDBACK
-# =====================================================
-elif page == "Citizen Feedback":
-    st.title("Citizen Feedback Portal")
-    st.caption("Submit a project-related observation or feedback.")
 
-    project_id = st.text_input("Project ID (if known)")
-    name = st.text_input("Your name (optional)")
-    message = st.text_area("Feedback / Observation")
-
-    if st.button("Submit Feedback"):
-        if message.strip():
-            save_feedback(project_id, name, message)
-            st.success("Feedback submitted.")
-        else:
-            st.error("Please enter your feedback.")
-
-    with sqlite3.connect(DB_PATH) as conn:
-        feedback = pd.read_sql_query(
-            "SELECT * FROM feedback ORDER BY id DESC", conn
-        )
-    st.subheader("Submitted Feedback")
-    safe_table(feedback)
-
-# =====================================================
-# 18. SMART ALERTS
-# =====================================================
-elif page == "Smart Alerts":
-    st.title("Smart Monitoring Alerts")
-
-    anomaly_count = int(
-        df["ANOMALY_STATUS"].str.lower().eq("anomaly").sum()
-    )
-    review_count = int(df["REVIEW_REASON"].str.strip().ne("").sum())
-
-    if anomaly_count:
-        st.warning(f"{anomaly_count} existing anomaly flags require review.")
-    if review_count:
-        st.info(f"{review_count} records contain review reasons.")
-    if not anomaly_count and not review_count:
-        st.success("No existing anomaly or review flags found in the dataset.")
-
-    title = st.text_input("Alert title")
-    details = st.text_area("Alert details")
-
-    if st.button("Save Alert"):
-        if title.strip() and details.strip():
-            save_alert(title, details)
-            st.success("Alert saved.")
-        else:
-            st.error("Enter both alert title and details.")
-
-    with sqlite3.connect(DB_PATH) as conn:
-        alerts = pd.read_sql_query(
-            "SELECT * FROM alerts ORDER BY id DESC", conn
-        )
-    st.subheader("Saved Alerts")
-    safe_table(alerts)
-
-# =====================================================
-# FOOTER
-# =====================================================
-st.divider()
-st.caption(
-    "Karnataka Public Development Portal | MPLADS AI Monitor | "
-    "Decision-support tool. Verify all findings against official records."
-)
+st.sidebar.divider()
+st.sidebar.caption("MPLADS AI Monitor · Demonstration build")
+st.sidebar.caption("Verify all flags with official records and field inspection.")
