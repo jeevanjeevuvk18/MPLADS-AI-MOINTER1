@@ -13,7 +13,170 @@ st.set_page_config(
     page_title="Karnataka MPLADS AI Monitor",
     page_icon="🏛️",
     layout="wide"
-)
+)  
+
+# =====================================================
+# PREMIUM 3D GLASSMORPHISM DESIGN
+# =====================================================
+
+st.markdown("""
+<style>
+
+/* Main background */
+.stApp {
+    background:
+        radial-gradient(circle at 10% 10%, #12345a 0%, transparent 35%),
+        radial-gradient(circle at 90% 80%, #123d4d 0%, transparent 35%),
+        linear-gradient(135deg, #071426, #0b1930, #101f38);
+    color: #eaf4ff;
+}
+
+/* Main content spacing */
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+    max-width: 1500px;
+}
+
+/* Headings */
+h1, h2, h3 {
+    color: #f0f8ff !important;
+    font-weight: 750 !important;
+    letter-spacing: 0.3px;
+}
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+    background: linear-gradient(
+        180deg,
+        #08182d,
+        #102b48,
+        #071426
+    );
+    border-right: 1px solid rgba(65, 190, 255, 0.25);
+}
+
+[data-testid="stSidebar"] * {
+    color: #e5f4ff;
+}
+
+/* Sidebar navigation */
+[data-testid="stSidebar"] [role="radiogroup"] label {
+    background: rgba(255,255,255,0.035);
+    border: 1px solid rgba(80,180,255,0.10);
+    padding: 10px;
+    border-radius: 10px;
+    margin-bottom: 7px;
+    transition: all 0.25s ease;
+}
+
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {
+    background: rgba(0,190,255,0.15);
+    transform: translateX(4px);
+}
+
+/* Glass KPI cards */
+[data-testid="stMetric"] {
+    background: linear-gradient(
+        145deg,
+        rgba(30, 65, 100, 0.75),
+        rgba(12, 30, 55, 0.85)
+    );
+    border: 1px solid rgba(80, 190, 255, 0.28);
+    border-radius: 18px;
+    padding: 22px 18px;
+    box-shadow:
+        0 12px 30px rgba(0,0,0,0.28),
+        inset 0 1px 1px rgba(255,255,255,0.12);
+    transition: all 0.3s ease;
+}
+
+[data-testid="stMetric"]:hover {
+    transform: translateY(-6px) scale(1.015);
+    border-color: #28d9ff;
+    box-shadow: 0 15px 35px rgba(0,190,255,0.18);
+}
+
+[data-testid="stMetricLabel"] {
+    color: #9fc8e8 !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #42dcff !important;
+    font-weight: 800 !important;
+}
+
+/* Charts and content containers */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: rgba(18, 42, 70, 0.48);
+    border: 1px solid rgba(80,180,255,0.18);
+    border-radius: 18px;
+}
+
+/* Buttons */
+.stButton > button,
+.stDownloadButton > button {
+    background: linear-gradient(110deg, #087fc5, #05b9d5);
+    color: white !important;
+    border: 1px solid rgba(100,220,255,0.5);
+    border-radius: 11px;
+    font-weight: 700;
+    transition: all 0.25s ease;
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 22px rgba(0,190,255,0.3);
+}
+
+/* Input fields */
+.stTextInput input,
+.stSelectbox div[data-baseweb="select"],
+.stTextArea textarea {
+    background: rgba(15, 38, 65, 0.85);
+    color: white;
+    border-radius: 10px;
+}
+
+/* Data tables */
+[data-testid="stDataFrame"] {
+    border: 1px solid rgba(70,180,255,0.25);
+    border-radius: 14px;
+    overflow: hidden;
+}
+
+/* Dividers */
+hr {
+    border-color: rgba(80,180,255,0.22);
+}
+
+/* Smooth page appearance */
+.main .block-container {
+    animation: appear 0.65s ease-out;
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Mobile layout */
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+}
+
+</style>
+""", unsafe_allow_html=True)
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "mplads_feedback.db"
