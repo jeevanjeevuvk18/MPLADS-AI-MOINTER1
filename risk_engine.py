@@ -1,5 +1,378 @@
 """Explainable MPLADS risk screening engine.
+"""
+Karnataka MPLADS - Explainable Risk Engine
+Compatible with app.py calling run_risk_engine(data).
 
+Risk scores are indicators for human review, not proof of fraud.
+"""
+
+import numpy as np
+import pandas as pd
+
+
+def _get_numeric(df, column):
+    """Safely convert a column to non-negative numeric values."""
+    if column not in df.columns:
+        return pd.Series(0.0, index=range(len(df)))
+
+    return (
+        pd.to_numeric(df[column], errors="coerce")
+        .fillna(0)
+        .clip(lower=0)
+        .reset_index(drop=True)
+    )
+
+
+def _get_text(df, column):
+    """Safely return normalised text."""
+    if column not in df.columns:
+        return pd.Series([""] * len(df))
+
+    return (
+        df[column]
+        .fillna("")
+        .astype(str)
+        .str.lower()
+        .str.replace(r"[^a-z0-9 ]+", " ", regex=True)
+        .str.replace(r"\s+", " ", regex=True)
+        .str.strip()
+        .reset_index(drop=True)
+    )
+
+
+def run_risk_engine(data):
+    """
+    Analyse MPLADS project records and return:
+    RISK_SCORE, RISK_LEVEL, RISK_EVIDENCE,
+    ML_ANOMALY_SCORE and ML_ANOMALY_FLAG.
+    """
+
+    if not isinstance(data, pd.DataFrame):
+        raise TypeError("Risk engine requires a pandas DataFrame.")
+
+    # Reset index to avoid duplicate-index calculation errors.
+    d = data.copy().reset_index(drop=True)
+    n = len(d)
+
+    d["RISK_SCORE"] = 0
+    d["RISK_LEVEL"] = "Low"
+    d["RISK_EVIDENCE"] = "No high-priority indicator detected"
+    d["ML_ANOMALY_SCORE"] = np.nan
+    d["ML_ANOMALY_FLAG"] = False
+
+    if n == 0:
+        d.attrs["ml_model_used"] = False
+        return d
+
+    scores = np.zeros(n, dtype=float)
+    evidence = [[] for _ in range(n)]
+
+    # -------------------------------------------------
+    # 1. UNUSUALLY HIGH PROJECT COST
+    # -------------------------------------------------
+
+    amount_column = next(
+        (
+            c for c in
+            ["SANCTION_AMOUNT", "SANCTIONED_VALUE",
+             "RECOMMENDED_AMOUNT", "RECOMMENDED_VALUE"]
+            if c in d.columns
+        ),
+        None
+    )
+
+    if amount_column:
+        amounts = _get_numeric(d, amount_column)
+
+        if "WORK_CATEGORY" in d.columns:
+            categories = (
+                d["WORK_CATEGORY"]
+                .fillna("Unknown")
+                .astype(str)
+                .reset_index(drop=True)
+            )
+        else:
+            categories = pd.Series(["All"] * n)
+
+        for category in categories.unique():
+            positions = np.flatnonzero(
+                categories.to_numpy() == category
+            )
+
+            values = amounts.iloc[positions]
+            valid = values[values > 0]
+
+            if len(valid) < 8:
+                continue
+
+            q1 = valid.quantile(0.25)
+            q3 = valid.quantile(0.75)
+            iqr = q3 - q1
+
+            threshold = (
+                q3 + 1.5 * iqr
+                if iqr > 0
+                else max(q3 * 3, 1)
+            )
+
+            for position in positions:
+                if amounts.iloc[position] > threshold:
+                    scores[position] += 25
+                    evidence[position].append(
+                        "Project cost is unusually high "
+                        "compared with its work category"
+                    )
+
+    # -------------------------------------------------
+    # 2. POSSIBLE DUPLICATE PROJECT DESCRIPTIONS
+    # -------------------------------------------------
+
+    descriptions = _get_text(d, "WORK_DESCRIPTION")
+    constituencies = _get_text(d, "CONSTITUENCY")
+
+    duplicate_keys = (
+        constituencies + "|" + descriptions
+    )
+
+    duplicate_flags = (
+        descriptions.ne("")
+        & duplicate_keys.duplicated(keep=False)
+    )
+
+    for position, flag in enumerate(duplicate_flags):
+        if flag:
+            scores[position] += 30
+            evidence[position].append(
+                "Repeated project description "
+                "within the same constituency"
+            )
+
+    # -------------------------------------------------
+    # 3. FINANCIAL UTILISATION CHECK
+    # -------------------------------------------------
+
+    sanctioned = _get_numeric(d, "SANCTION_AMOUNT")
+
+    actual_column = next(
+        (
+            c for c in
+            ["ACTUAL_AMOUNT", "SPENT_VALUE", "EXPENDITURE"]
+            if c in d.columns
+        ),
+        None
+    )
+
+    actual = (
+        _get_numeric(d, actual_column)
+        if actual_column
+        else pd.Series(0.0, index=range(n))
+    )
+
+    completed = (
+        d["IS_COMPLETED"].fillna(False).astype(bool).reset_index(drop=True)
+        if "IS_COMPLETED" in d.columns
+        else pd.Series(False, index=range(n))
+    )
+
+    for position in range(n):
+        sanction_value = sanctioned.iloc[position]
+        actual_value = actual.iloc[position]
+
+        if sanction_value > 0 and actual_value > 0:
+            utilisation = actual_value / sanction_value * 100
+
+            if utilisation > 110:
+                scores[position] += 25
+                evidence[position].append(
+                    "Recorded expenditure exceeds "
+                    "sanctioned amount by more than 10%"
+                )
+
+            elif utilisation < 20 and completed.iloc[position]:
+                scores[position] += 15
+                evidence[position].append(
+                    "Completed project has unusually "
+                    "low recorded expenditure"
+                )
+
+    # -------------------------------------------------
+    # 4. OLD NON-COMPLETED PROJECT RECORDS
+    # -------------------------------------------------
+
+    date_column = next(
+        (
+            c for c in
+            ["SANCTION_DATE", "RECOMMENDATION_DATE"]
+            if c in d.columns
+        ),
+        None
+    )
+
+    stage_column = (
+        "PROJECT_STAGE"
+        if "PROJECT_STAGE" in d.columns
+        else "WORK_STAGE"
+        if "WORK_STAGE" in d.columns
+        else None
+    )
+
+    if date_column and stage_column:
+        dates = pd.to_datetime(
+            d[date_column],
+            errors="coerce",
+            dayfirst=True
+        )
+
+        stages = (
+            d[stage_column]
+            .fillna("")
+            .astype(str)
+            .str.lower()
+            .reset_index(drop=True)
+        )
+
+        age_days = (
+            pd.Timestamp.today().normalize() - dates
+        ).dt.days.reset_index(drop=True)
+
+        for position in range(n):
+            if (
+                stages.iloc[position] != "completed"
+                and pd.notna(age_days.iloc[position])
+                and age_days.iloc[position] > 365
+            ):
+                scores[position] += 15
+                evidence[position].append(
+                    "Non-completed project record "
+                    "is more than 12 months old"
+                )
+
+    # -------------------------------------------------
+    # 5. OPTIONAL MACHINE LEARNING ANOMALY DETECTION
+    # -------------------------------------------------
+
+    ml_used = False
+
+    numeric = pd.DataFrame(index=range(n))
+
+    for column in [
+        "RECOMMENDED_AMOUNT",
+        "SANCTION_AMOUNT",
+        "ACTUAL_AMOUNT",
+        "SPENT_VALUE"
+    ]:
+        if column in d.columns:
+            numeric[column] = np.log1p(
+                _get_numeric(d, column)
+            )
+
+    for column, feature_name in [
+        ("WORK_CATEGORY", "CATEGORY_FREQUENCY"),
+        ("CONSTITUENCY", "CONSTITUENCY_FREQUENCY")
+    ]:
+        if column in d.columns:
+            values = (
+                d[column]
+                .fillna("Unknown")
+                .astype(str)
+                .reset_index(drop=True)
+            )
+
+            numeric[feature_name] = (
+                values.map(values.value_counts()).astype(float)
+            )
+
+    numeric = numeric.replace(
+        [np.inf, -np.inf], np.nan
+    ).fillna(0)
+
+    if (
+        n >= 30
+        and numeric.shape[1] >= 2
+        and numeric.nunique().gt(1).sum() >= 2
+    ):
+        try:
+            from sklearn.ensemble import IsolationForest
+
+            model = IsolationForest(
+                n_estimators=100,
+                contamination="auto",
+                random_state=42
+            )
+
+            model.fit(numeric)
+
+            raw_scores = -model.decision_function(numeric)
+
+            low = float(np.min(raw_scores))
+            high = float(np.max(raw_scores))
+
+            if high > low:
+                normalised = (
+                    (raw_scores - low)
+                    / (high - low)
+                ) * 100
+            else:
+                normalised = np.zeros(n)
+
+            d["ML_ANOMALY_SCORE"] = np.round(
+                normalised, 1
+            )
+
+            threshold = float(
+                np.quantile(normalised, 0.95)
+            )
+
+            flags = normalised >= threshold
+
+            d["ML_ANOMALY_FLAG"] = flags
+
+            for position, flag in enumerate(flags):
+                if flag:
+                    scores[position] += 15
+                    evidence[position].append(
+                        "Machine learning model identified "
+                        "an unusual numeric project profile"
+                    )
+
+            ml_used = True
+
+        except ImportError:
+            ml_used = False
+
+        except Exception:
+            ml_used = False
+
+    # -------------------------------------------------
+    # 6. FINAL RISK CLASSIFICATION
+    # -------------------------------------------------
+
+    scores = np.clip(scores, 0, 100)
+
+    d["RISK_SCORE"] = np.round(scores).astype(int)
+
+    d["RISK_LEVEL"] = np.select(
+        [
+            scores >= 60,
+            scores >= 30
+        ],
+        [
+            "High",
+            "Medium"
+        ],
+        default="Low"
+    )
+
+    d["RISK_EVIDENCE"] = [
+        "; ".join(items)
+        if items
+        else "No high-priority indicator detected"
+        for items in evidence
+    ]
+
+    d.attrs["ml_model_used"] = ml_used
+
+    return d
 Uses Isolation Forest (unsupervised) when scikit-learn is installed, plus
 transparent evidence flags. Outputs are prioritisation signals, never proof
 of fraud or misconduct.
