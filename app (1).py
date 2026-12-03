@@ -135,25 +135,18 @@ def stage_for_row(r):
 st.sidebar.markdown("# 🏛️ Karnataka MPLADS")
 st.sidebar.caption("Development intelligence & monitoring")
 st.sidebar.markdown("---")
-with st.sidebar.expander("Upload / update source datasets", expanded=False):
-    up_rec=st.file_uploader("Recommended projects CSV", type=["csv"], key="up_rec")
-    up_san=st.file_uploader("Sanctioned projects CSV", type=["csv"], key="up_san")
-    up_com=st.file_uploader("Completed projects CSV", type=["csv"], key="up_com")
-    up_geo=st.file_uploader("Karnataka district GeoJSON (optional)", type=["geojson","json"], key="up_geo")
-    up_district_map=st.file_uploader("Verified project-to-district mapping CSV (optional)", type=["csv"], key="up_district_map")
-    up_progress=st.file_uploader("Project progress log CSV (optional)", type=["csv"], key="up_progress")
-
-rec=read_upload_or_local(up_rec,"mplads_recommended.csv")
-san=read_upload_or_local(up_san,"mplads_sanctioned.csv")
-com=read_upload_or_local(up_com,"mplads_completed.csv")
+# Source datasets are loaded automatically from files stored beside app.py.
+# The sidebar upload panel has intentionally been removed to keep the portal clean.
+up_geo = None
+up_progress = None
+rec=read_upload_or_local(None,"mplads_recommended.csv")
+san=read_upload_or_local(None,"mplads_sanctioned.csv")
+com=read_upload_or_local(None,"mplads_completed.csv")
 df=load_lifecycle(rec,san,com)
 if not df.empty:
     # Optional verified mapping is how the current exports can be enriched with district names.
     mapping_df=pd.DataFrame()
-    if up_district_map is not None:
-        try: mapping_df=clean_frame(pd.read_csv(up_district_map, low_memory=False))
-        except Exception as e: st.error(f"District mapping CSV could not be read: {e}")
-    elif (BASE/"mplads_district_mapping.csv").exists():
+    if (BASE/"mplads_district_mapping.csv").exists():
         try: mapping_df=clean_frame(pd.read_csv(BASE/"mplads_district_mapping.csv", low_memory=False))
         except Exception: mapping_df=pd.DataFrame()
     if not mapping_df.empty:
@@ -273,7 +266,7 @@ if page=="Executive Overview":
           style="width:100%;height:100%;object-fit:cover;object-position:top center;display:block">
         </div>
         """, unsafe_allow_html=True)
-        st.markdown("**Shri D. K. Shivakumar**")
+        st.markdown("**Shri Siddaramaiah**")
         st.caption("Hon’ble Chief Minister of Karnataka")
     with leader2:
         st.markdown("""
@@ -368,12 +361,12 @@ elif page=="Karnataka District Map":
                 st.plotly_chart(fig,use_container_width=True)
                 st.warning("Your three source CSVs do not have a DISTRICT / DISTRICT_NAME column. This is a boundary map only; project counts cannot be assigned to districts until verified district data is added.")
     else:
-        st.error("Could not load district boundaries automatically. Upload a Karnataka district GeoJSON file using the sidebar uploader.")
+        st.error("Could not load district boundaries automatically. Add a verified Karnataka district GeoJSON file beside app.py in the GitHub repository, then redeploy.")
     st.markdown("**Boundary data reference:** civictech-India India Geo-JSON Datasets / Karnataka district boundary file. Confirm boundary vintage and attribution before formal publication.")
     if not dist_c and idc:
         mapping_template=pd.DataFrame({idc:df[idc].dropna().drop_duplicates().astype(str), "DISTRICT":""})
         st.download_button("Download project-to-district mapping template", mapping_template.to_csv(index=False).encode(), "mplads_district_mapping.csv", "text/csv")
-        st.caption("Fill the DISTRICT column using verified project records, then upload the completed mapping CSV in the sidebar. Do not infer district names from constituency names.")
+        st.caption("Fill the DISTRICT column using verified project records, save it as mplads_district_mapping.csv beside app.py, and redeploy. Do not infer district names from constituency names.")
     if dist_c:
         st.dataframe(filtered.groupby("DISTRICT_DISPLAY").size().rename("Projects").reset_index(),use_container_width=True)
 
@@ -470,7 +463,7 @@ elif page=="Infrastructure Gallery":
       ("Rural infrastructure works","Construction activity and rural development","https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=1400"),
       ("Urban infrastructure","Civic buildings and urban development","https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1400"),
       ("Road paving & resurfacing","Asphalt surfacing and road maintenance","https://images.unsplash.com/photo-1519003722824-194d4455a60c?w=1400"),
-      ("Bridge deck construction","Bridge construction and structural works","https://jayroopinfra.com/modern-bridge-construction-background.jpg"),
+      ("Bridge deck construction","Bridge construction and structural works","https://images.unsplash.com/photo-1511818966892-d7d671e672a2?w=1400&auto=format&fit=crop&q=85"),
       ("Schools & public facilities","Community-use buildings and public facilities","https://images.unsplash.com/photo-1590579491624-f98f36d4c763?w=1400"),
       ("Site development & civic works","Drainage and civic infrastructure construction","https://media.newindianexpress.com/newindianexpress/2024-10-19/l4b1amde/1_1_drain2_1910cbe_3.jpg?auto=format%2Ccompress&enlarge=true&fit=max&h=675&w=1200"),
     ]
@@ -485,7 +478,7 @@ elif page=="Infrastructure Gallery":
 # ---------------- PROJECT EVIDENCE & PROGRESS ----------------
 elif page=="Project Evidence & Progress":
     section("Project evidence, progress and photo comparison")
-    st.write("Attach project-specific photographs and progress information for demonstration or local review. Streamlit Community Cloud does not provide permanent storage for ordinary session uploads.")
+    st.write("Record project-specific site evidence and prepare a progress update for review. Evidence uploads are kept within this active session unless you download and store the resulting records separately.")
     project_ids=filtered[idc].dropna().astype(str).unique().tolist() if idc else []
     selected=st.selectbox("Select project",project_ids) if project_ids else "Manual project entry"
     pcol1,pcol2=st.columns(2)
@@ -503,10 +496,11 @@ elif page=="Project Evidence & Progress":
         record=pd.DataFrame([{"PROJECT_ID":selected,"UPDATE_DATE":str(update_date),"REPORTED_PROGRESS_PERCENT":progress_pct,"PROGRESS_NOTE":update_text}])
         st.success("Progress record prepared for download. This does not save permanently to the government source dataset.")
         st.download_button("Download progress record CSV",record.to_csv(index=False).encode(),"mplads_progress_update.csv","text/csv")
-    if up_progress is not None:
+    progress_path=BASE/"mplads_progress_log.csv"
+    if progress_path.exists():
         try:
-            plog=clean_frame(pd.read_csv(up_progress,low_memory=False)); st.subheader("Uploaded progress log"); st.dataframe(plog,use_container_width=True)
-        except Exception as e: st.error(f"Progress log could not be read: {e}")
+            plog=clean_frame(pd.read_csv(progress_path,low_memory=False)); st.subheader("Saved progress log"); st.dataframe(plog,use_container_width=True)
+        except Exception as e: st.error(f"Saved progress log could not be read: {e}")
     st.caption("GPS verification is not available in your current CSV exports: no verified latitude/longitude fields were found. Do not infer project coordinates from district or constituency names.")
 
 # ---------------- REPORTS CENTRE ----------------
@@ -676,3 +670,4 @@ elif page=="Data Quality & Assistant":
 # Footer
 st.markdown("---")
 st.markdown(f'<div style="text-align:center;color:{PALETTE["muted"]};font-size:11px">Karnataka MPLADS Infrastructure Development & Monitoring Portal · Academic project prototype · Data and photos subject to verification</div>',unsafe_allow_html=True)
+
